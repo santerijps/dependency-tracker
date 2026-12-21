@@ -1,0 +1,160 @@
+# Dependency Tracker — v1 spec
+
+Status: approved 2026-12-21.
+
+## Problem
+
+I need one visual place to model any system (software, a project, any field) as nested
+parts and dependencies, and see what is blocked and why — down to the exact leaf-level
+link — without drilling down by hand.
+
+**User:** one person, daily, on desktop or tablet. A few hundred to ~2,000 nodes per workspace.
+
+**Success:** opening a workspace shows at a glance what is blocked, how doable each part is,
+and one click on any link shows the exact chain of dependencies behind it.
+
+## Concepts
+
+| Concept | Meaning |
+|---|---|
+| Workspace | An independent graph: its own nodes, links and node types. |
+| Node | Has an optional name and description. Optionally has a type. |
+| Node type | Name + list of property definitions. Untyped nodes are "base nodes". |
+| `has` link | Parent → child. A node has at most one parent. |
+| `requires` link | Dependent → dependency. Carries an optional "needs" note and optional rules. |
+
+## v1 scope
+
+### Graph view (default view)
+
+- Pan and zoom (mouse, trackpad, touch pinch, keyboard).
+- Only top-level nodes (no parent) are shown at first.
+- Clicking a node's expand control expands it **in place**: it becomes a container box holding its
+  children, and the layout reflows with a short animation (off under `prefers-reduced-motion`).
+  Collapsing hides the children again.
+- Each node card shows: name, description, properties marked "always show", status, and
+  doability %. A badge shows the child count when collapsed.
+- **Quick peek:** hidden properties appear on hover (desktop) or via the node's info button (tablet).
+
+### Links
+
+- `requires` links show their "needs" note as a label.
+- **Rolled-up links:** when a node is collapsed, `requires` links from or to its hidden
+  descendants are drawn from the nearest visible ancestor as one dashed link with a count (×N).
+- Selecting a link (explicit or rolled-up) opens the **path panel**, which lists every
+  concrete underlying link as a path, e.g. `App 1 › Feature 1 › Story 1 → Service 1`, and
+  highlights them on the canvas. **Reveal** expands only the ancestors needed to show them.
+- **Rough links:** a `requires` link whose source or target has children is marked "rough, refine me".
+  **Refine** moves that end down to a descendant. **Keep as is** clears the marker.
+
+### Node types and properties
+
+- Property kinds: text, long text, number, boolean, enum (single), multi-enum, date, URL,
+  JSON schema.
+- Per property: name, kind, required, "always show", kind-specific settings (enum options,
+  number min/max, etc.).
+- Node forms are generated from the type and validated live; invalid values are shown inline
+  and cannot be saved.
+- Changing a type after nodes use it: values that no longer fit are kept and flagged as invalid
+  on the node until fixed. Removing a property removes its values (with undo).
+
+### Status, blocking and doability
+
+- A type may mark one enum property as its **status property**. Each option maps to
+  `done`, `partial` or `not done`.
+- A `requires` link evaluates to **met**, **warning** or **blocked**:
+  1. If the link has rules, the first matching rule decides; otherwise its fallback.
+  2. Otherwise the target's status: `done` → met, `partial` → warning, `not done` → blocked.
+  3. If the target has no status but has children: met when all its children are met.
+  4. A base node with no status and no children → **unknown** (shown as a warning, not blocking).
+- A node is **blocked** if any of its own `requires` links is blocked.
+- **Doability:**
+  - Done node: 100%.
+  - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
+  - Leaf: 0% if blocked, else 100%.
+  - Otherwise: the mean of its children's doability, each child weighted equally.
+- `requires` cycles are detected and flagged; links in a cycle evaluate to blocked.
+
+### Condition builder (per link)
+
+- Ordered list of rules: `if <condition> then met | warning | blocked`, plus a fallback.
+- A condition is an AND/OR group of clauses and nested groups.
+- Clause: `target.<property> <operator> <value>`, where value is a literal or a property of the
+  dependent node (e.g. `target.version ≥ dependent.minVersion`).
+- Operators by kind: equals, not equals, one of, not one of, <, ≤, >, ≥, before, after,
+  contains, is empty, is set.
+
+### Workspaces
+
+- Create, rename, duplicate, delete, switch.
+- Export one workspace to a JSON file; import a JSON file as a new workspace.
+
+### Search
+
+- `/` or `Ctrl/⌘+K` opens a search palette matching names, descriptions and property values.
+- Choosing a result expands its ancestors, selects it and zooms to it.
+
+### Editing
+
+- Create nodes and links from the canvas (toolbar, keyboard, drag from a node's handle).
+- Edit in a side panel. Delete with confirmation when children would be affected.
+- Undo/redo for every change (`Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z`).
+
+### OpenAPI import
+
+- OpenAPI 3.x, JSON or YAML, from a file or pasted text.
+- Creates an API node with one child node per operation (method + path), holding summary,
+  request schema and response schemas (JSON schema properties). Internal `$ref`s are resolved.
+- Re-importing into an existing API node merges operations by method + path.
+
+### UI
+
+- First-class desktop and tablet layouts. Side panels and toolbar can be hidden.
+- WCAG 2.2 AA: keyboard operable, visible focus, 4.5:1 text contrast, 24×24 px minimum targets.
+
+## Non-goals (v1)
+
+- Multiple users, sync, accounts, any backend.
+- Integrations (Jira, CI, …) and help with stale statuses.
+- Mobile layout.
+- Multiple parents per node.
+- Link kinds other than `has` and `requires` (data model leaves room for them).
+- Saved rule presets.
+- Version history beyond undo.
+- Swagger 2.0 and external `$ref`s.
+
+## Key decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Architecture | Client only, static site | Single user, local data |
+| Storage | IndexedDB (records per workspace) + JSON export | Structured data, thousands of records |
+| Settings | `localStorage`, keys prefixed `dependency-tracker:` | Small UI state |
+| Status engine | Recomputed in memory on every change | Trivial at 2,000 nodes |
+| Graph rendering | React Flow (xyflow) via `preact/compat` | Nested nodes for expand-in-place, pan/zoom/touch, component nodes |
+| Layout | ELK.js in a Web Worker, lazy-loaded | Proper compound (nested) layout; keeps first load small |
+| OpenAPI | `yaml` (lazy-loaded) + own internal `$ref` resolver | Avoid heavy parsers |
+
+## Stack
+
+- Bun 1.5 (runtime, bundler, test runner), TypeScript everywhere.
+- Preact; `preact/compat` aliased as `react`/`react-dom` only for React Flow.
+- Vanilla CSS with custom properties.
+- GitHub Pages hosting; GitHub Actions for format, lint, typecheck, test, deploy.
+
+## Milestones
+
+1. **Scaffold** — project, CI, empty app on Pages. *Done:* URL loads, CI green.
+2. **Graph core** — sketch data hard-coded; expand/collapse, layout, pan/zoom, rolled-up links,
+   path panel, Reveal. *Done:* clicking App 1 → Service 1 shows the Story 1 path; Reveal opens
+   exactly Feature 1.
+3. **Editing and persistence** — CRUD nodes/links, undo/redo, IndexedDB, workspaces, JSON
+   export/import. *Done:* a workspace survives reload and an export/import round trip.
+4. **Node types** — type editor, all property kinds, validated forms, always-show, quick peek.
+   *Done:* create a "Service" type and nodes of it with validation.
+5. **Status and rules** — status mapping, blocking, doability, condition builder, rough markers,
+   "needs" labels. *Done:* sketch shows 50% / 100% / 75%; staging/prod rule shows a warning.
+6. **Search and polish** — palette, hideable panels, shortcuts, tablet touch, a11y pass.
+   *Done:* `/` finds a hidden node; whole app usable by keyboard.
+7. **OpenAPI import** — *Done:* the Petstore sample produces an API node with operation children
+   and schemas.
