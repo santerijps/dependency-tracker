@@ -77,6 +77,11 @@ and one click on any link shows the exact chain of dependencies behind it.
     - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
     - Leaf: 0% if blocked, else 100%.
     - Otherwise: the mean of its children's doability, each child weighted equally.
+- **Completion** (how far the work has got, shown as a "Done" bar beside "Doable"):
+    - Leaf: from its status meaning: done 100%, partly done 50%, not done 0%.
+    - Parent: the mean of its children's completion, each child weighted equally; children with
+      nothing to measure (no status anywhere below them) are left out.
+    - A node with nothing to measure shows no Done bar.
 - `requires` cycles are detected and flagged; links in a cycle evaluate to blocked.
 
 ### Condition builder (per link)

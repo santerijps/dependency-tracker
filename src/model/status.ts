@@ -26,7 +26,19 @@ export interface Evaluation {
 	unfinished: Map<string, string[]>;
 	/** How finished each node is: met (done), warning (partly), blocked (not done), unknown (no status). */
 	progress: Map<string, LinkState>;
+	/**
+	 * 0 to 100: how complete a node is. A node with a status and no measured
+	 * children: done 100, partly done 50, not done 0. A parent: the mean of its
+	 * measured children. Nodes with nothing to measure are left out.
+	 */
+	completion: Map<string, number>;
 }
+
+const MEANING_COMPLETE: Record<StatusMeaning, number> = {
+	done: 100,
+	partial: 50,
+	notDone: 0,
+};
 
 const SEVERITY: Record<LinkState, number> = {
 	met: 0,
@@ -208,7 +220,26 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	};
 	for (const id of Object.keys(ws.nodes)) doable(id);
 
+	const completion = new Map<string, number>();
+	const measured = new Set<string>(); // also guards against malformed parent loops
+	const complete = (id: string): number | undefined => {
+		if (measured.has(id)) return completion.get(id);
+		measured.add(id);
+		const values = childrenOf(idx, id)
+			.map(complete)
+			.filter((v) => v !== undefined);
+		const node = ws.nodes[id];
+		const meaning = node && statusMeaning(ws, node);
+		const value = values.length
+			? values.reduce((a, b) => a + b, 0) / values.length
+			: meaning && MEANING_COMPLETE[meaning];
+		if (value !== undefined) completion.set(id, value);
+		return value;
+	};
+	for (const id of Object.keys(ws.nodes)) complete(id);
+
 	return {
+		completion,
 		links,
 		blocked,
 		doability,

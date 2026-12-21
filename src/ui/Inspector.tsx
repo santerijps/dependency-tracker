@@ -574,6 +574,11 @@ function NodeEditor({ id }: { id: string }) {
 						open={ev.unfinished.get(id)}
 					/>
 					{ev.blocked.has(id) && <StatePill state="blocked" />}
+					{ev.completion.has(id) && (
+						<span class="pill">
+							{pct(ev.completion.get(id)!)} done
+						</span>
+					)}
 					<span class="pill">
 						{pct(ev.doability.get(id) ?? 100)} doable
 					</span>

@@ -5,6 +5,7 @@ import { statusOption } from "../model/status";
 import type { GraphNode, NodeType, Workspace } from "../model/types";
 import { nodeIssues } from "../model/schema";
 import {
+	derive,
 	getState,
 	showPeek,
 	toggleExpand,
@@ -46,10 +47,12 @@ export function cardSize(
 	if (!node) return { width: CARD_WIDTH, height: 96 };
 	const lines = descLines(node.description);
 	const { rows } = cardProps(ws, node);
+	const meters = derive(ws).ev.completion.has(id) ? 2 : 1;
 	return {
 		width: CARD_WIDTH,
 		height:
 			96 +
+			(meters - 1) * 24 +
 			(lines ? 4 + lines * 17 : 0) +
 			(rows.length ? 4 + rows.length * 18 : 0),
 	};
@@ -79,6 +82,10 @@ export function groupHeaderWidth(
 	const sans = '"Geist", system-ui, sans-serif';
 	let w = 20 + 28 + 88 + 24; // padding, collapse button, "75% doable", info
 	let items = 4;
+	if (derive(ws).ev.completion.has(id)) {
+		w += 76; // "40% done"
+		items++;
+	}
 	w += textWidth(node.name || "Untitled", `600 14.5px ${sans}`);
 	if (type) {
 		w += textWidth(type.name, '500 12px "Geist Mono", monospace') + 14;
@@ -132,10 +139,10 @@ export function StatusPill({
 	);
 }
 
-function Bar({ value }: { value: number }) {
+function Bar({ value, done }: { value: number; done?: boolean }) {
 	return (
 		<span
-			class={`bar ${value < 34 ? "lo" : value < 67 ? "mid" : ""}`}
+			class={`bar ${done ? "done" : value < 34 ? "lo" : value < 67 ? "mid" : ""}`}
 			aria-hidden="true"
 		>
 			<i style={{ width: `${value}%` }} />
@@ -143,18 +150,28 @@ function Bar({ value }: { value: number }) {
 	);
 }
 
-/**
- * The doability percentage, labelled so it doesn't read as completion: it is how
- * much of the node can be worked on now, not how much is finished.
- */
-function Doable({ value }: { value: number }) {
+const PCT_TITLE = {
+	done: (v: number) =>
+		`${pct(v)} done: how complete this is, from its status or its children’s.`,
+	doable: (v: number) =>
+		`${pct(v)} doable: the share of this work that nothing blocks right now. It isn’t how complete it is.`,
+};
+
+/** A percentage, optionally followed by what it measures ("40% done"). */
+function Pct({
+	value,
+	what,
+	word,
+}: {
+	value: number;
+	what: "done" | "doable";
+	/** Write the measure after the number, where there is no row label. */
+	word?: boolean;
+}) {
 	return (
-		<span
-			class="pct"
-			title={`${pct(value)} doable: the share of this work that nothing blocks right now. It isn’t how complete it is.`}
-		>
+		<span class="pct" title={PCT_TITLE[what](value)}>
 			{pct(value)}
-			<small> doable</small>
+			{word && <small> {what}</small>}
 		</span>
 	);
 }
@@ -259,6 +276,7 @@ export function CardNode({ id }: NodeProps) {
 	const kids = childrenOf(idx, id).length;
 	const blocked = ev.blocked.has(id);
 	const doable = ev.doability.get(id) ?? 100;
+	const done = ev.completion.get(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
 		<div class={`card${blocked ? " blk" : ""}`} {...peekHandlers(id)}>
@@ -290,18 +308,27 @@ export function CardNode({ id }: NodeProps) {
 				</dl>
 			)}
 			<div class="card-foot">
-				{blocked && (
-					<span class="blk-tag">
+				{done !== undefined && (
+					<>
+						<span class="meter-l">Done</span>
+						<Bar value={done} done />
+						<Pct value={done} what="done" />
+					</>
+				)}
+				{blocked ? (
+					<span class="blk-tag meter-l">
 						<Icon name="blocked" />
 						Blocked
 					</span>
+				) : (
+					<span class="meter-l">Doable</span>
 				)}
 				<Bar value={doable} />
-				<Doable value={doable} />
+				<Pct value={doable} what="doable" />
 				{kids > 0 && (
 					<button
 						type="button"
-						class="exp nodrag"
+						class={`exp nodrag${done !== undefined ? " two" : ""}`}
 						aria-label={`Expand ${node.name}, ${kids} children`}
 						aria-expanded="false"
 						onClick={(e) => {
@@ -324,6 +351,7 @@ export function GroupNode({ id }: NodeProps) {
 	if (!node) return null;
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const doable = ev.doability.get(id) ?? 100;
+	const done = ev.completion.get(id);
 	const blocked = ev.blocked.has(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
@@ -352,7 +380,8 @@ export function GroupNode({ id }: NodeProps) {
 						Blocked
 					</span>
 				)}
-				<Doable value={doable} />
+				{done !== undefined && <Pct value={done} what="done" word />}
+				<Pct value={doable} what="doable" word />
 				<PeekButton id={id} name={node.name} />
 			</div>
 		</div>

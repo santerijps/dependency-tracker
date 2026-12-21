@@ -203,6 +203,21 @@ describe("status", () => {
 		expect(evaluate(local, idx).unfinished.has("payments")).toBe(false);
 	});
 
+	test("completion: status for leaves, the mean of children for parents", () => {
+		const local = withValues({
+			guest: { "story-status": "done" },
+			"search-box": { "story-status": "doing" },
+		});
+		const e = evaluate(local, idx);
+		expect(e.completion.get("guest")).toBe(100);
+		expect(e.completion.get("pay-card")).toBe(0);
+		expect(e.completion.get("checkout")).toBe(50);
+		// Children with no status don't count: Payments API uses its own status.
+		expect(e.completion.get("payments")).toBe(0);
+		// A node with no status and nothing inside has no completion.
+		expect(e.completion.has("mobile")).toBe(false);
+	});
+
 	test("cycles are detected and blocked", () => {
 		const local: Workspace = {
 			...ws,

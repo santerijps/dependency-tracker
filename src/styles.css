@@ -521,14 +521,38 @@ button {
 	white-space: nowrap;
 }
 
+/* Rows of label, bar, percentage; the expand button sits at the end. */
 .card-foot {
 	margin-top: auto;
-	display: flex;
+	display: grid;
+	grid-template-columns: auto minmax(24px, 1fr) auto auto;
+	grid-auto-rows: 24px;
 	align-items: center;
-	gap: 8px;
-	height: 24px;
+	column-gap: 8px;
 	flex: none;
 	font-size: 12.5px;
+}
+
+.meter-l {
+	grid-column: 1;
+	color: var(--mut);
+	font-size: 12px;
+}
+
+.card-foot .blk-tag.meter-l {
+	color: var(--block);
+}
+
+.card-foot .exp {
+	grid-column: 4;
+}
+
+.card-foot .exp.two {
+	grid-row: 1 / span 2;
+}
+
+.bar.done i {
+	background: var(--acc);
 }
 
 .group {
