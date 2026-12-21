@@ -227,6 +227,7 @@ const SHORTCUTS: [string[], string][] = [
 	[["Esc"], "Close, cancel, or clear the selection"],
 	[["\\"], "Show or hide the side panel"],
 	[["F"], "Show or hide the toolbar and controls"],
+	[["C"], "Collapse all open nodes"],
 	[["T"], "Edit node types"],
 	[[MOD, "Z"], "Undo"],
 	[[MOD, "Shift", "Z"], "Redo"],
@@ -589,7 +590,13 @@ export function ToastBar() {
 		<div class="toast" role="status">
 			<span>{toast.message}</span>
 			{toast.undo && (
-				<button type="button" class="btn o sm" onClick={undo}>
+				<button
+					type="button"
+					class="btn o sm"
+					onClick={
+						typeof toast.undo === "function" ? toast.undo : undo
+					}
+				>
 					Undo
 				</button>
 			)}

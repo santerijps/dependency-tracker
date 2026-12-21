@@ -19,6 +19,7 @@ Press `?` in the app for the full list.
 | `N` / `L`                    | New node / link mode                           |
 | `\` / `F`                    | Hide the side panel / the toolbar and controls |
 | `T`                          | Edit node types                                |
+| `C`                          | Collapse all open nodes                        |
 | `Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z` | Undo, redo                                     |
 
 ## Develop

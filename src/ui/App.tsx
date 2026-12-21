@@ -3,6 +3,7 @@ import { useEffect } from "preact/hooks";
 import { childrenOf } from "../model/graph";
 import {
 	cancelLinking,
+	collapseAll,
 	createNode,
 	derive,
 	getState,
@@ -121,6 +122,7 @@ function useShortcuts() {
 			else if (e.key === "?") setState({ dialog: { kind: "shortcuts" } });
 			else if (e.key === "\\") togglePanel();
 			else if (key === "f") toggleChrome();
+			else if (key === "c") collapseAll();
 			else if (key === "t") openTypes();
 			else if (key === "n") createNode();
 			else if (key === "l") (s.linking ? cancelLinking : startLinking)();
