@@ -61,6 +61,52 @@ export interface GraphNode {
 /** The outcome of one `requires` link. */
 export type LinkState = "met" | "warning" | "blocked" | "unknown";
 
+export type Operator =
+	| "eq"
+	| "neq"
+	| "in"
+	| "notIn"
+	| "lt"
+	| "lte"
+	| "gt"
+	| "gte"
+	| "before"
+	| "after"
+	| "contains"
+	| "empty"
+	| "set";
+
+/** What a clause compares against: a fixed value or a property of the dependent node. */
+export type Operand =
+	| { from: "value"; value?: PropertyValue }
+	| { from: "dependent"; propertyId?: string };
+
+/** `target.<property> <operator> <operand>`. */
+export interface Clause {
+	kind: "clause";
+	id: string;
+	/** A property of the target's type; unset while the clause is being built. */
+	propertyId?: string;
+	op: Operator;
+	operand: Operand;
+}
+
+export interface Group {
+	kind: "group";
+	id: string;
+	/** "all": every item must hold (AND); "any": at least one (OR). */
+	match: "all" | "any";
+	items: (Clause | Group)[];
+}
+
+export type RuleOutcome = "met" | "warning" | "blocked";
+
+export interface Rule {
+	id: string;
+	when: Group;
+	then: RuleOutcome;
+}
+
 /** The `requires` relationship: `from` (dependent) requires `to` (dependency). */
 export interface RequiresLink {
 	id: string;
@@ -69,6 +115,10 @@ export interface RequiresLink {
 	needs: string;
 	/** Set when the user chose "Keep as is" on a rough link. */
 	roughAccepted?: boolean;
+	/** Checked in order; the first that matches decides the link's state. */
+	rules?: Rule[];
+	/** When no rule matches. Unset: the target's status decides, as without rules. */
+	fallback?: RuleOutcome;
 }
 
 export interface Workspace {

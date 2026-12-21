@@ -1872,3 +1872,231 @@ table.pt {
 	width: 12px;
 	height: 12px;
 }
+
+/* ---------- link rules ---------- */
+
+.rules {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	align-items: flex-start;
+}
+
+.rules > * {
+	align-self: stretch;
+}
+
+.rules > .btn {
+	align-self: flex-start;
+}
+
+.rule-list,
+.rules .items {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.rule {
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	padding: 8px 10px 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	background: var(--card);
+}
+
+.rule.hit {
+	border-color: var(--acc);
+	box-shadow: 0 0 0 1px var(--acc);
+}
+
+.rule.otherwise {
+	padding: 8px 10px;
+}
+
+.rh {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+
+.rh .grow {
+	flex: 1;
+}
+
+.rh .pill {
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+
+.rh .btn.ic.sm,
+.cl-x {
+	width: 28px;
+	min-height: 28px;
+	flex: none;
+}
+
+.input.sm {
+	min-height: 32px;
+	padding: 3px 8px;
+	font-size: 13px;
+	width: auto;
+	max-width: 100%;
+}
+
+@media (pointer: coarse) {
+	.input.sm {
+		min-height: var(--target);
+		font-size: 16px;
+	}
+}
+
+.grp {
+	border-left: 2px solid var(--acc);
+	padding-left: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.grp.nested {
+	border-left-style: dashed;
+	background: var(--sunk);
+	border-radius: 0 8px 8px 0;
+	padding: 6px 8px;
+}
+
+.grp-h {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	color: var(--mut);
+}
+
+.grp-h .cl-x {
+	margin-left: auto;
+}
+
+.clause {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.cl {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	align-items: center;
+	font-size: 13px;
+}
+
+.cl .tok-p {
+	font-family: var(--mono);
+	font-size: 12.5px;
+	flex: 1;
+	min-width: 0;
+}
+
+.cl.operand {
+	padding-left: 24px;
+}
+
+.cl.operand .input {
+	flex: 1 1 120px;
+}
+
+.cl.operand .tok-src {
+	font-family: var(--mono);
+	font-size: 12.5px;
+}
+
+.tok-op {
+	border-style: dashed;
+}
+
+.cl-res {
+	display: inline-grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	flex: none;
+}
+
+.cl-res .icon {
+	width: 13px;
+	height: 13px;
+}
+
+.cl-res.ok {
+	color: var(--met);
+	background: var(--metbg);
+}
+
+.cl-res.no {
+	color: var(--mut);
+	background: var(--sunk);
+}
+
+.cl-res.inc {
+	color: var(--warn);
+	background: var(--warnbg);
+}
+
+.checks.sm {
+	gap: 4px;
+}
+
+.checks.sm .check {
+	min-height: 30px;
+	font-size: 13px;
+	padding: 0 8px;
+}
+
+.btn.addr {
+	color: var(--acc);
+	padding: 0 6px;
+}
+
+.then {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+
+.outcome {
+	font-weight: 600;
+}
+
+.outcome.met {
+	color: var(--met);
+}
+
+.outcome.warn {
+	color: var(--warn);
+}
+
+.outcome.block {
+	color: var(--block);
+}
+
+.cl.operand .tok-op {
+	flex: none;
+}
+
+.cl.operand .tok-src {
+	flex: 1 1 140px;
+	min-width: 0;
+}

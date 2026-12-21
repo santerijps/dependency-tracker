@@ -1,6 +1,12 @@
 import { newId } from "./edit";
 import type {
+	Clause,
 	EnumOption,
+	Group,
+	Operand,
+	Operator,
+	Rule,
+	RuleOutcome,
 	GraphNode,
 	JsonValue,
 	NodeType,
@@ -138,6 +144,79 @@ function parseNode(n: Obj, i: number): GraphNode {
 	};
 }
 
+const OPERATORS: readonly Operator[] = [
+	"eq",
+	"neq",
+	"in",
+	"notIn",
+	"lt",
+	"lte",
+	"gt",
+	"gte",
+	"before",
+	"after",
+	"contains",
+	"empty",
+	"set",
+];
+const OUTCOMES: readonly RuleOutcome[] = ["met", "warning", "blocked"];
+
+function parseOperand(o: unknown): Operand {
+	if (isObj(o) && o.from === "dependent")
+		return {
+			from: "dependent",
+			propertyId:
+				typeof o.propertyId === "string" ? o.propertyId : undefined,
+		};
+	return {
+		from: "value",
+		value: isObj(o) && isJson(o.value) ? o.value : undefined,
+	};
+}
+
+/** Rule trees are rebuilt leniently: unreadable parts are dropped, not fatal. */
+function parseItem(v: unknown, depth: number): Clause | Group | undefined {
+	if (!isObj(v) || typeof v.id !== "string") return undefined;
+	if (v.kind === "group") {
+		if (depth > 8) return undefined;
+		return {
+			kind: "group",
+			id: v.id,
+			match: v.match === "any" ? "any" : "all",
+			items: (Array.isArray(v.items) ? v.items : [])
+				.map((x) => parseItem(x, depth + 1))
+				.filter((x) => x !== undefined),
+		};
+	}
+	if (v.kind !== "clause" || !OPERATORS.includes(v.op as Operator))
+		return undefined;
+	return {
+		kind: "clause",
+		id: v.id,
+		propertyId: typeof v.propertyId === "string" ? v.propertyId : undefined,
+		op: v.op as Operator,
+		operand: parseOperand(v.operand),
+	};
+}
+
+function parseRules(v: unknown): Rule[] | undefined {
+	if (!Array.isArray(v)) return undefined;
+	const rules: Rule[] = [];
+	for (const r of v) {
+		if (!isObj(r) || typeof r.id !== "string") continue;
+		const when = parseItem(r.when, 0);
+		if (when?.kind !== "group") continue;
+		rules.push({
+			id: r.id,
+			when,
+			then: OUTCOMES.includes(r.then as RuleOutcome)
+				? (r.then as RuleOutcome)
+				: "met",
+		});
+	}
+	return rules.length ? rules : undefined;
+}
+
 function parseLink(l: Obj, i: number): RequiresLink {
 	const where = `Link ${i + 1}`;
 	return {
@@ -146,6 +225,10 @@ function parseLink(l: Obj, i: number): RequiresLink {
 		to: str(l.to, `${where} to`),
 		needs: typeof l.needs === "string" ? l.needs : "",
 		roughAccepted: l.roughAccepted === true ? true : undefined,
+		rules: parseRules(l.rules),
+		fallback: OUTCOMES.includes(l.fallback as RuleOutcome)
+			? (l.fallback as RuleOutcome)
+			: undefined,
 	};
 }
 

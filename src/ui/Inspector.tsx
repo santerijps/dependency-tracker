@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { moveNode, subtree, updateLink, updateNode } from "../model/edit";
 import { setNodeType, setValue } from "../model/schema";
 import { ancestors, childrenOf, isRough } from "../model/graph";
+import { matchingClauses } from "../model/rules";
 import { statusOption, worst } from "../model/status";
 import type { LinkState, RequiresLink, Workspace } from "../model/types";
 import {
@@ -23,6 +24,7 @@ import {
 } from "../state/store";
 import { STATE_LABEL, meaningClass, pct, stateClass } from "./format";
 import { PropertyField } from "./fields";
+import { RulesEditor } from "./RulesEditor";
 import { Icon, STATE_ICON } from "./icons";
 
 function name(ws: Workspace, id: string): string {
@@ -62,10 +64,18 @@ function reason(
 	link: RequiresLink,
 	state: LinkState,
 	cyclic: boolean,
+	hit: number | undefined,
 ): string {
 	if (cyclic) return "These links form a cycle.";
 	const target = ws.nodes[link.to];
 	if (!target) return "The required node no longer exists.";
+	const rule = hit === undefined ? undefined : link.rules?.[hit];
+	if (rule) {
+		const why = matchingClauses(ws, link, rule.when);
+		return `Rule ${hit! + 1} matched${why.length ? `: ${why.join(", and ")}` : ""}.`;
+	}
+	if (hit === -1) return "No rule matched, so the fallback decides.";
+	const noMatch = link.rules?.length ? "No rule matched. " : "";
 	const option = statusOption(ws, target);
 	const meaning = {
 		done: "done",
@@ -73,10 +83,10 @@ function reason(
 		notDone: "not done",
 	} as const;
 	if (option?.meaning)
-		return `${name(ws, link.to)} is ${option.label} (${meaning[option.meaning]}).`;
+		return `${noMatch}${name(ws, link.to)} is ${option.label} (${meaning[option.meaning]}).`;
 	if (state === "unknown")
-		return `${name(ws, link.to)} has no status, so this can’t be checked.`;
-	return `Based on the children of ${name(ws, link.to)}.`;
+		return `${noMatch}${name(ws, link.to)} has no status, so this can’t be checked.`;
+	return `${noMatch}Based on the children of ${name(ws, link.to)}.`;
 }
 
 function Crumbs({ ws, id }: { ws: Workspace; id: string }) {
@@ -225,6 +235,7 @@ function LinkEditor({ link }: { link: RequiresLink }) {
 					}
 				/>
 			</label>
+			<RulesEditor link={link} />
 		</>
 	);
 }
@@ -277,6 +288,7 @@ function LinkPaths({ linkIds }: { linkIds: string[] }) {
 									first,
 									overall,
 									ev.cyclic.has(first.id),
+									ev.ruleHit.get(first.id),
 								)
 							: `${states.filter((s) => s === "blocked").length} of ${links.length} links blocked.`}
 					</div>

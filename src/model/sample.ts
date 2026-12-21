@@ -3,6 +3,7 @@ import type {
 	NodeType,
 	PropertyValue,
 	RequiresLink,
+	Rule,
 	StatusMeaning,
 	Workspace,
 } from "./types";
@@ -75,6 +76,13 @@ const TYPES: NodeType[] = [
 				kind: "date",
 				required: false,
 				alwaysShow: true,
+			},
+			{
+				id: "feature-min-inventory",
+				name: "Min inventory API",
+				kind: "number",
+				required: false,
+				alwaysShow: false,
 			},
 		],
 	),
@@ -214,7 +222,11 @@ const NODES: NodeSpec[] = [
 		"Find products, show stock",
 		"feature",
 		"web",
-		{ "feature-status": "in-progress", "feature-target": "2027-03-31" },
+		{
+			"feature-status": "in-progress",
+			"feature-target": "2027-03-31",
+			"feature-min-inventory": 3,
+		},
 	],
 	[
 		"search-box",
@@ -309,6 +321,56 @@ const NODES: NodeSpec[] = [
 	],
 ];
 
+/** Met once in prod; staging with a new enough API is only a warning. */
+const STAGING_PROD_RULES: Rule[] = [
+	{
+		id: "rule-prod",
+		then: "met",
+		when: {
+			kind: "group",
+			id: "rule-prod-when",
+			match: "all",
+			items: [
+				{
+					kind: "clause",
+					id: "rule-prod-1",
+					propertyId: "service-prod",
+					op: "eq",
+					operand: { from: "value", value: "deployed" },
+				},
+			],
+		},
+	},
+	{
+		id: "rule-staging",
+		then: "warning",
+		when: {
+			kind: "group",
+			id: "rule-staging-when",
+			match: "all",
+			items: [
+				{
+					kind: "clause",
+					id: "rule-staging-1",
+					propertyId: "service-staging",
+					op: "eq",
+					operand: { from: "value", value: "deployed" },
+				},
+				{
+					kind: "clause",
+					id: "rule-staging-2",
+					propertyId: "service-version",
+					op: "gte",
+					operand: {
+						from: "dependent",
+						propertyId: "feature-min-inventory",
+					},
+				},
+			],
+		},
+	},
+];
+
 const LINKS: [from: string, to: string, needs: string][] = [
 	["pay-card", "payments", "card authorisation endpoint"],
 	["search", "inventory", "stock levels per product"],
@@ -334,6 +396,8 @@ export function sampleWorkspace(): Workspace {
 		const id = `${from}--${to}`;
 		links[id] = { id, from, to, needs };
 	}
+	links["search--inventory"]!.rules = STAGING_PROD_RULES;
+	links["search--inventory"]!.fallback = "blocked";
 	return {
 		id: "sample",
 		name: "Sample: web shop",

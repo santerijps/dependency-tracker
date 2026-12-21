@@ -1,4 +1,5 @@
 import { childrenOf, type GraphIndex } from "./graph";
+import { applyRules } from "./rules";
 import type {
 	EnumOption,
 	GraphNode,
@@ -16,6 +17,8 @@ export interface Evaluation {
 	doability: Map<string, number>;
 	/** Links that are part of a `requires` cycle. */
 	cyclic: Set<string>;
+	/** Links decided by their rules: index of the matching rule, -1 for the fallback. */
+	ruleHit: Map<string, number>;
 }
 
 const SEVERITY: Record<LinkState, number> = {
@@ -149,11 +152,15 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 
 	const links = new Map<string, LinkState>();
 	const blocked = new Set<string>();
+	const ruleHit = new Map<string, number>();
 	for (const link of Object.values(ws.links)) {
-		const state: LinkState =
-			cyclic.has(link.id) || !ws.nodes[link.to]
-				? "blocked"
-				: satisfies(link.to);
+		let state: LinkState;
+		if (cyclic.has(link.id) || !ws.nodes[link.to]) state = "blocked";
+		else {
+			const verdict = applyRules(ws, link);
+			if (verdict.hit !== undefined) ruleHit.set(link.id, verdict.hit);
+			state = verdict.outcome ?? satisfies(link.to);
+		}
 		links.set(link.id, state);
 		if (state === "blocked") blocked.add(link.from);
 	}
@@ -176,5 +183,5 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	};
 	for (const id of Object.keys(ws.nodes)) doable(id);
 
-	return { links, blocked, doability, cyclic };
+	return { links, blocked, doability, cyclic, ruleHit };
 }
