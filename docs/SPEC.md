@@ -249,6 +249,8 @@ again for its first child.
 
 - **Outline** (left panel): the whole tree. Click to select and reveal in the graph (expanding
   ancestors if needed). Drag to reorder or reparent. Nodes with dependencies show a small count.
+  The panel can be hidden with the button in its header or `Ctrl+B`, which gives the graph the
+  full width. A button at the left edge brings it back, and the choice is remembered.
 - **Search** (`Ctrl+K` or `/`): instant fuzzy search over node names, type labels and
   descriptions, with path context (`cmapi › GET /contracts`). `Enter` selects and reveals;
   `Ctrl+Enter` drills in. The palette also lists actions (new node, change depth, switch
