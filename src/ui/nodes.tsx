@@ -1,0 +1,318 @@
+import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Fragment } from "preact";
+import { childrenOf } from "../model/graph";
+import { statusOption } from "../model/status";
+import type { GraphNode, NodeType, Workspace } from "../model/types";
+import { nodeIssues } from "../model/schema";
+import {
+	getState,
+	showPeek,
+	toggleExpand,
+	useDerived,
+	useStore,
+} from "../state/store";
+import { formatValue, meaningClass, pct } from "./format";
+import { Icon } from "./icons";
+
+export const CARD_WIDTH = 248;
+const DESC_CHARS_PER_LINE = 34;
+
+function cardProps(
+	ws: Workspace,
+	node: GraphNode,
+): { type?: NodeType; rows: [string, string][] } {
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const rows: [string, string][] = [];
+	for (const prop of type?.properties ?? []) {
+		if (!prop.alwaysShow || prop.id === type?.statusPropertyId) continue;
+		const text = formatValue(prop, node.values[prop.id]);
+		if (text) rows.push([prop.name, text]);
+	}
+	return { type, rows };
+}
+
+function descLines(description: string): number {
+	return description
+		? Math.min(2, Math.ceil(description.length / DESC_CHARS_PER_LINE))
+		: 0;
+}
+
+/** Card size, matching the card's CSS so layout can run before anything is drawn. */
+export function cardSize(
+	ws: Workspace,
+	id: string,
+): { width: number; height: number } {
+	const node = ws.nodes[id];
+	if (!node) return { width: CARD_WIDTH, height: 96 };
+	const lines = descLines(node.description);
+	const { rows } = cardProps(ws, node);
+	return {
+		width: CARD_WIDTH,
+		height:
+			96 +
+			(lines ? 4 + lines * 17 : 0) +
+			(rows.length ? 4 + rows.length * 18 : 0),
+	};
+}
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/** Text width in px, measured with the font the header uses. */
+function textWidth(text: string, font: string): number {
+	if (measureCtx === undefined)
+		measureCtx = document.createElement("canvas").getContext("2d");
+	if (!measureCtx) return text.length * 8.5;
+	measureCtx.font = font;
+	return measureCtx.measureText(text).width;
+}
+
+/** Width an expanded node's header needs, matching .group-head's CSS. */
+export function groupHeaderWidth(ws: Workspace, id: string): number {
+	const node = ws.nodes[id];
+	if (!node) return 0;
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const option = statusOption(ws, node);
+	const sans = '"Geist", system-ui, sans-serif';
+	let w = 20 + 28 + 40 + 24; // padding, collapse button, percentage, info
+	let items = 4;
+	w += textWidth(node.name || "Untitled", `600 14.5px ${sans}`);
+	if (type) {
+		w += textWidth(type.name, '500 12px "Geist Mono", monospace') + 14;
+		items++;
+	}
+	if (option) {
+		w += textWidth(option.label, `500 12.5px ${sans}`) + 34;
+		items++;
+	}
+	if (Object.keys(nodeIssues(ws, node)).length) {
+		w += 36;
+		items++;
+	}
+	return w + items * 8 + 4;
+}
+
+function StatusPill({ ws, node }: { ws: Workspace; node: GraphNode }) {
+	const option = statusOption(ws, node);
+	if (!option) return null;
+	const cls = meaningClass(option.meaning);
+	return (
+		<span class={`pill ${cls}`}>
+			{cls === "met" && <Icon name="ok" />}
+			{cls === "warn" && <Icon name="warn" />}
+			{option.label}
+		</span>
+	);
+}
+
+function Bar({ value }: { value: number }) {
+	return (
+		<span
+			class={`bar ${value < 34 ? "lo" : value < 67 ? "mid" : ""}`}
+			aria-hidden="true"
+		>
+			<i style={{ width: `${value}%` }} />
+		</span>
+	);
+}
+
+let peekTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Hover (mouse only) opens the quick peek after a short pause. */
+function peekHandlers(id: string) {
+	return {
+		onPointerEnter: (e: PointerEvent) => {
+			if (e.pointerType !== "mouse" || e.buttons) return;
+			const el = e.currentTarget as HTMLElement;
+			clearTimeout(peekTimer);
+			peekTimer = setTimeout(() => {
+				if (getState().peek?.pinned) return;
+				showPeek({
+					id,
+					rect: el.getBoundingClientRect(),
+					pinned: false,
+				});
+			}, 450);
+		},
+		onPointerLeave: () => {
+			clearTimeout(peekTimer);
+			const peek = getState().peek;
+			if (peek && !peek.pinned && peek.id === id) showPeek(null);
+		},
+		onPointerDown: () => {
+			clearTimeout(peekTimer);
+			const peek = getState().peek;
+			if (peek && !peek.pinned) showPeek(null);
+		},
+	};
+}
+
+/** Tap or click target for the quick peek; always visible on touch screens. */
+function PeekButton({ id, name }: { id: string; name: string }) {
+	const open = useStore((s) => s.peek?.id === id && s.peek.pinned);
+	return (
+		<button
+			type="button"
+			class={`info nodrag${open ? " on" : ""}`}
+			aria-label={`All properties of ${name || "Untitled"}`}
+			aria-expanded={open}
+			title="All properties"
+			onClick={(e) => {
+				e.stopPropagation();
+				clearTimeout(peekTimer);
+				const card = (e.currentTarget as HTMLElement).closest(
+					".react-flow__node",
+				);
+				showPeek(
+					open || !card
+						? null
+						: {
+								id,
+								rect: card.getBoundingClientRect(),
+								pinned: true,
+							},
+				);
+			}}
+		>
+			<Icon name="info" />
+		</button>
+	);
+}
+
+function BadTag({ count }: { count: number }) {
+	if (!count) return null;
+	return (
+		<span
+			class="bad-tag"
+			title={`${count} ${count === 1 ? "value doesn’t" : "values don’t"} fit the type`}
+		>
+			<Icon name="warn" />
+			{count}
+			<span class="sr">
+				{count === 1 ? " invalid value" : " invalid values"}
+			</span>
+		</span>
+	);
+}
+
+function Handles() {
+	return (
+		<>
+			<Handle type="target" position={Position.Left} />
+			<Handle
+				type="source"
+				position={Position.Right}
+				title="Drag to a node this one requires"
+			/>
+		</>
+	);
+}
+
+export function CardNode({ id }: NodeProps) {
+	const { ws, idx, ev } = useDerived();
+	const node = ws.nodes[id];
+	if (!node) return null;
+	const { type, rows } = cardProps(ws, node);
+	const kids = childrenOf(idx, id).length;
+	const blocked = ev.blocked.has(id);
+	const doable = ev.doability.get(id) ?? 100;
+	const bad = Object.keys(nodeIssues(ws, node)).length;
+	return (
+		<div class={`card${blocked ? " blk" : ""}`} {...peekHandlers(id)}>
+			<Handles />
+			<div class="card-head">
+				{type && <span class="chip">{type.name}</span>}
+				<span class="grow" />
+				<StatusPill ws={ws} node={node} />
+				<BadTag count={bad} />
+				<PeekButton id={id} name={node.name} />
+			</div>
+			<b class="card-name">{node.name || "Untitled"}</b>
+			{node.description && (
+				<p
+					class="card-desc"
+					style={{ WebkitLineClamp: descLines(node.description) }}
+				>
+					{node.description}
+				</p>
+			)}
+			{rows.length > 0 && (
+				<dl class="props">
+					{rows.map(([k, v]) => (
+						<Fragment key={k}>
+							<dt>{k}</dt>
+							<dd>{v}</dd>
+						</Fragment>
+					))}
+				</dl>
+			)}
+			<div class="card-foot">
+				{blocked && (
+					<span class="blk-tag">
+						<Icon name="blocked" />
+						Blocked
+					</span>
+				)}
+				<Bar value={doable} />
+				<span class="pct" aria-label={`${pct(doable)} doable`}>
+					{pct(doable)}
+				</span>
+				{kids > 0 && (
+					<button
+						type="button"
+						class="exp nodrag"
+						aria-label={`Expand ${node.name}, ${kids} children`}
+						aria-expanded="false"
+						onClick={(e) => {
+							e.stopPropagation();
+							toggleExpand(id);
+						}}
+					>
+						<Icon name="right" />
+						{kids}
+					</button>
+				)}
+			</div>
+		</div>
+	);
+}
+
+export function GroupNode({ id }: NodeProps) {
+	const { ws, ev } = useDerived();
+	const node = ws.nodes[id];
+	if (!node) return null;
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const doable = ev.doability.get(id) ?? 100;
+	const blocked = ev.blocked.has(id);
+	const bad = Object.keys(nodeIssues(ws, node)).length;
+	return (
+		<div class={`group${blocked ? " blk" : ""}`}>
+			<Handles />
+			<div class="group-head">
+				<button
+					type="button"
+					class="exp nodrag"
+					aria-label={`Collapse ${node.name}`}
+					aria-expanded="true"
+					onClick={(e) => {
+						e.stopPropagation();
+						toggleExpand(id);
+					}}
+				>
+					<Icon name="down" />
+				</button>
+				{type && <span class="chip">{type.name}</span>}
+				<b>{node.name || "Untitled"}</b>
+				<StatusPill ws={ws} node={node} />
+				<BadTag count={bad} />
+				{blocked && (
+					<span class="blk-tag">
+						<Icon name="blocked" />
+						Blocked
+					</span>
+				)}
+				<span class="pct">{pct(doable)}</span>
+				<PeekButton id={id} name={node.name} />
+			</div>
+		</div>
+	);
+}

@@ -1,0 +1,395 @@
+import {
+	Background,
+	BackgroundVariant,
+	Panel,
+	ReactFlow,
+	useReactFlow,
+	useViewport,
+	type Edge,
+	type Node,
+} from "@xyflow/react";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { childrenOf, visibleEdges, visibleNodes } from "../model/graph";
+import { layout, type Box } from "../layout/layout";
+import type { Workspace } from "../model/types";
+import {
+	getState,
+	link,
+	linkClick,
+	select,
+	setState,
+	toggleExpand,
+	useDerived,
+	useStore,
+} from "../state/store";
+import { EmptyState, LinkHint } from "./chrome";
+import { EdgeMarkers, LinkEdge, type LinkEdgeData } from "./edges";
+import { Icon } from "./icons";
+import { CardNode, GroupNode, cardSize, groupHeaderWidth } from "./nodes";
+
+const nodeTypes = { card: CardNode, group: GroupNode };
+const edgeTypes = { link: LinkEdge };
+const ANIMATION_MS = 180;
+
+function reducedMotion(): boolean {
+	return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function lerp(a: number, b: number, t: number): number {
+	return a + (b - a) * t;
+}
+
+/** Moves boxes from where they are to where the layout put them. */
+function useAnimatedBoxes(
+	target: Map<string, Box> | undefined,
+	onSettled: () => void,
+	current: { current: Map<string, Box> | undefined },
+) {
+	const [boxes, setBoxes] = useState<Map<string, Box>>();
+	const settled = useRef(onSettled);
+	settled.current = onSettled;
+	useEffect(() => {
+		if (!target) return;
+		const from = current.current;
+		if (!from || reducedMotion()) {
+			current.current = target;
+			setBoxes(target);
+			settled.current();
+			return;
+		}
+		const start = performance.now();
+		let frame = 0;
+		const step = (now: number) => {
+			const t = Math.min(1, (now - start) / ANIMATION_MS);
+			const ease = 1 - (1 - t) ** 3;
+			const next = new Map<string, Box>();
+			for (const [id, to] of target) {
+				const was = from.get(id);
+				next.set(
+					id,
+					was
+						? {
+								x: lerp(was.x, to.x, ease),
+								y: lerp(was.y, to.y, ease),
+								width: lerp(was.width, to.width, ease),
+								height: lerp(was.height, to.height, ease),
+							}
+						: to,
+				);
+			}
+			current.current = next;
+			setBoxes(next);
+			if (t < 1) frame = requestAnimationFrame(step);
+			else settled.current();
+		};
+		frame = requestAnimationFrame(step);
+		return () => cancelAnimationFrame(frame);
+	}, [target, current]);
+	return boxes;
+}
+
+/** A node's position on the canvas, adding up its parents' offsets. */
+function absolute(ws: Workspace, boxes: Map<string, Box>, id: string) {
+	let x = 0;
+	let y = 0;
+	let at: string | undefined = id;
+	while (at) {
+		const box = boxes.get(at);
+		if (!box) return undefined;
+		x += box.x;
+		y += box.y;
+		at = ws.nodes[at]?.parentId;
+		if (at && !boxes.has(at)) break;
+	}
+	return { x, y };
+}
+
+function ZoomControls() {
+	const { zoomIn, zoomOut, fitView } = useReactFlow();
+	const { zoom } = useViewport();
+	return (
+		<div class="zoom">
+			<button
+				type="button"
+				class="btn ic"
+				aria-label="Zoom in"
+				onClick={() => zoomIn({ duration: 150 })}
+			>
+				<Icon name="plus" />
+			</button>
+			<small aria-live="polite">{Math.round(zoom * 100)}%</small>
+			<button
+				type="button"
+				class="btn ic"
+				aria-label="Zoom out"
+				onClick={() => zoomOut({ duration: 150 })}
+			>
+				<Icon name="minus" />
+			</button>
+			<button
+				type="button"
+				class="btn ic"
+				aria-label="Fit to screen"
+				onClick={() => fitView({ padding: 0.15, duration: 200 })}
+			>
+				<Icon name="fit" />
+			</button>
+		</div>
+	);
+}
+
+function Summary() {
+	const { ev } = useDerived();
+	let warnings = 0;
+	for (const s of ev.links.values())
+		if (s === "warning" || s === "unknown") warnings++;
+	return (
+		<div class="summary" role="status">
+			{ev.blocked.size > 0 && (
+				<span class="pill block">
+					<Icon name="blocked" />
+					{ev.blocked.size} blocked
+				</span>
+			)}
+			{warnings > 0 && (
+				<span class="pill warn">
+					<Icon name="warn" />
+					{warnings} {warnings === 1 ? "warning" : "warnings"}
+				</span>
+			)}
+		</div>
+	);
+}
+
+export function Canvas() {
+	const chromeHidden = useStore((s) => s.chromeHidden);
+	const { ws, idx, ev } = useDerived();
+	const expanded = useStore((s) => s.expanded);
+	const selection = useStore((s) => s.selection);
+	const focus = useStore((s) => s.focus);
+	const linking = useStore((s) => s.linking !== null);
+	const [connecting, setConnecting] = useState(false);
+	const { fitView, getViewport, setViewport } = useReactFlow();
+
+	const visible = useMemo(() => visibleNodes(idx, expanded), [idx, expanded]);
+	const edges = useMemo(
+		() => visibleEdges(ws, new Set(visible)),
+		[ws, visible],
+	);
+
+	// Where nodes are drawn right now, for keeping the anchor in place.
+	const current = useRef<Map<string, Box> | undefined>(undefined);
+
+	// Run the layout whenever what is drawn changes.
+	const [target, setTarget] = useState<Map<string, Box>>();
+	useEffect(() => {
+		let cancelled = false;
+		layout({
+			nodes: visible,
+			parentOf: (id) => ws.nodes[id]?.parentId,
+			expanded: new Set(
+				visible.filter(
+					(id) => expanded.has(id) && childrenOf(idx, id).length,
+				),
+			),
+			cardSize: (id) => cardSize(ws, id),
+			groupWidth: (id) =>
+				groupHeaderWidth(ws, id) + (ev.blocked.has(id) ? 80 : 0),
+			edges,
+		}).then((boxes) => {
+			if (cancelled) return;
+			// Shift the view so the node that was expanded or collapsed stays put.
+			const { anchor } = getState();
+			const before =
+				anchor &&
+				current.current &&
+				absolute(ws, current.current, anchor);
+			const after = anchor && absolute(ws, boxes, anchor);
+			if (before && after) {
+				const vp = getViewport();
+				setViewport(
+					{
+						x: vp.x - (after.x - before.x) * vp.zoom,
+						y: vp.y - (after.y - before.y) * vp.zoom,
+						zoom: vp.zoom,
+					},
+					{ duration: reducedMotion() ? 0 : ANIMATION_MS },
+				);
+			}
+			setState({ anchor: null });
+			setTarget(boxes);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [ws, idx, ev, visible, edges, expanded, getViewport, setViewport]);
+
+	// After a layout settles: fit the first time, then honour zoom requests.
+	const fitted = useRef(false);
+	const handledFocus = useRef(0);
+	const boxes = useAnimatedBoxes(
+		target,
+		() => {
+			requestAnimationFrame(() => {
+				const f = getState().focus;
+				if (!fitted.current) {
+					fitted.current = true;
+					// Wait a frame more so React Flow has placed the nodes.
+					setTimeout(
+						() => fitView({ padding: 0.12, maxZoom: 1 }),
+						50,
+					);
+				} else if (f && f.seq !== handledFocus.current) {
+					handledFocus.current = f.seq;
+					fitView({
+						nodes: f.ids.map((id) => ({ id })),
+						padding: 0.3,
+						duration: reducedMotion() ? 0 : 300,
+						maxZoom: 1,
+					});
+				}
+			});
+		},
+		current,
+	);
+	// A zoom request with no layout change (e.g. "Zoom to path") is handled straight away.
+	useEffect(() => {
+		if (!focus || focus.seq === handledFocus.current || !boxes) return;
+		if (focus.ids.every((id) => boxes.has(id) && visible.includes(id))) {
+			handledFocus.current = focus.seq;
+			fitView({
+				nodes: focus.ids.map((id) => ({ id })),
+				padding: 0.3,
+				duration: reducedMotion() ? 0 : 300,
+				maxZoom: 1,
+			});
+		}
+	}, [focus, boxes, visible, fitView]);
+
+	const selectedLinks =
+		selection?.kind === "links" ? new Set(selection.linkIds) : undefined;
+	const highlightedNodes = new Set<string>();
+	const highlightedEdges = new Set<string>();
+	if (selectedLinks) {
+		for (const e of edges) {
+			if (e.linkIds.some((id) => selectedLinks.has(id))) {
+				highlightedEdges.add(e.id);
+				highlightedNodes.add(e.from);
+				highlightedNodes.add(e.to);
+			}
+		}
+	}
+	const dimming = highlightedEdges.size > 0;
+
+	const rfNodes: Node[] = [];
+	if (boxes) {
+		for (const id of visible) {
+			const box = boxes.get(id);
+			const node = ws.nodes[id];
+			if (!box || !node) continue;
+			const isGroup = expanded.has(id) && childrenOf(idx, id).length > 0;
+			const parentId =
+				node.parentId && boxes.has(node.parentId)
+					? node.parentId
+					: undefined;
+			const hl = highlightedNodes.has(id);
+			rfNodes.push({
+				id,
+				type: isGroup ? "group" : "card",
+				position: { x: box.x, y: box.y },
+				parentId,
+				data: {},
+				width: box.width,
+				height: box.height,
+				style: { width: box.width, height: box.height },
+				draggable: false,
+				selected: selection?.kind === "node" && selection.id === id,
+				className: `${hl ? "hl" : ""}${dimming && !hl && !isGroup ? " dim" : ""}`,
+				ariaLabel: node.name,
+			});
+		}
+	}
+	const rfEdges: Edge<LinkEdgeData>[] = edges
+		.filter((e) => boxes?.has(e.from) && boxes.has(e.to))
+		.map((e) => ({
+			id: e.id,
+			source: e.from,
+			target: e.to,
+			type: "link",
+			selectable: false,
+			zIndex: 5,
+			data: {
+				edge: e,
+				highlighted: highlightedEdges.has(e.id),
+				dimmed: dimming && !highlightedEdges.has(e.id),
+			},
+		}));
+
+	return (
+		<div
+			class={`canvas${linking ? " linking" : ""}${connecting ? " connecting" : ""}`}
+		>
+			<EdgeMarkers />
+			<ReactFlow
+				nodes={rfNodes}
+				edges={rfEdges}
+				nodeTypes={nodeTypes}
+				edgeTypes={edgeTypes}
+				nodesDraggable={false}
+				nodesConnectable
+				connectionRadius={24}
+				onConnectStart={() => setConnecting(true)}
+				onConnectEnd={() => setConnecting(false)}
+				onConnect={(c) => {
+					if (c.source && c.target) link(c.source, c.target);
+				}}
+				elementsSelectable
+				minZoom={0.1}
+				maxZoom={2}
+				onlyRenderVisibleElements
+				proOptions={{ hideAttribution: true }}
+				onNodeClick={(_, n) => {
+					if (getState().linking) linkClick(n.id);
+					else select({ kind: "node", id: n.id });
+				}}
+				onNodeDoubleClick={(_, n) => {
+					if (!getState().linking && childrenOf(idx, n.id).length)
+						toggleExpand(n.id);
+				}}
+				onPaneClick={() => setState({ selection: null, peek: null })}
+				onMoveStart={() => {
+					if (getState().peek) setState({ peek: null });
+				}}
+				deleteKeyCode={null}
+				selectionKeyCode={null}
+				multiSelectionKeyCode={null}
+			>
+				<Background
+					variant={BackgroundVariant.Dots}
+					gap={22}
+					size={1.4}
+				/>
+				{!chromeHidden && (
+					<Panel position="bottom-left">
+						<ZoomControls />
+					</Panel>
+				)}
+				{!chromeHidden && (
+					<Panel position="bottom-right">
+						<Summary />
+					</Panel>
+				)}
+			</ReactFlow>
+			{visible.length === 0 ? (
+				<EmptyState />
+			) : (
+				!boxes && (
+					<p class="canvas-loading">
+						Laying out {visible.length} nodes…
+					</p>
+				)
+			)}
+			<LinkHint />
+		</div>
+	);
+}

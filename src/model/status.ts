@@ -1,0 +1,187 @@
+import { childrenOf, type GraphIndex } from "./graph";
+import { applyRules } from "./rules";
+import type {
+	EnumOption,
+	GraphNode,
+	LinkState,
+	StatusMeaning,
+	Workspace,
+} from "./types";
+
+export interface Evaluation {
+	/** State of every `requires` link. */
+	links: Map<string, LinkState>;
+	/** Nodes with at least one blocked `requires` link of their own. */
+	blocked: Set<string>;
+	/** 0 to 100 for every node. */
+	doability: Map<string, number>;
+	/** Links that are part of a `requires` cycle. */
+	cyclic: Set<string>;
+	/** Links decided by their rules: index of the matching rule, -1 for the fallback. */
+	ruleHit: Map<string, number>;
+}
+
+const SEVERITY: Record<LinkState, number> = {
+	met: 0,
+	unknown: 1,
+	warning: 2,
+	blocked: 3,
+};
+
+export function worst(states: Iterable<LinkState>): LinkState {
+	let out: LinkState = "met";
+	for (const s of states) if (SEVERITY[s] > SEVERITY[out]) out = s;
+	return out;
+}
+
+/** The selected option of the node's status property, if its type has one. */
+export function statusOption(
+	ws: Workspace,
+	node: GraphNode,
+): EnumOption | undefined {
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	if (!type?.statusPropertyId) return undefined;
+	const prop = type.properties.find((p) => p.id === type.statusPropertyId);
+	const value = node.values[type.statusPropertyId];
+	return prop?.options?.find((o) => o.id === value);
+}
+
+export function statusMeaning(
+	ws: Workspace,
+	node: GraphNode,
+): StatusMeaning | undefined {
+	return statusOption(ws, node)?.meaning;
+}
+
+const MEANING_STATE: Record<StatusMeaning, LinkState> = {
+	done: "met",
+	partial: "warning",
+	notDone: "blocked",
+};
+
+/** Link ids whose two ends sit in the same strongly connected component of the `requires` graph. */
+export function cyclicLinks(ws: Workspace): Set<string> {
+	const out = new Map<string, string[]>();
+	for (const link of Object.values(ws.links)) {
+		const list = out.get(link.from);
+		if (list) list.push(link.to);
+		else out.set(link.from, [link.to]);
+	}
+	// Tarjan's algorithm, iterative so deep graphs cannot overflow the stack.
+	const index = new Map<string, number>();
+	const low = new Map<string, number>();
+	const component = new Map<string, number>();
+	const stack: string[] = [];
+	const onStack = new Set<string>();
+	let counter = 0;
+	let componentCount = 0;
+	for (const start of Object.keys(ws.nodes)) {
+		if (index.has(start)) continue;
+		const work: { id: string; next: number }[] = [{ id: start, next: 0 }];
+		index.set(start, counter);
+		low.set(start, counter++);
+		stack.push(start);
+		onStack.add(start);
+		while (work.length) {
+			const frame = work[work.length - 1]!;
+			const targets = out.get(frame.id) ?? [];
+			if (frame.next < targets.length) {
+				const to = targets[frame.next++]!;
+				if (!ws.nodes[to]) continue;
+				if (!index.has(to)) {
+					index.set(to, counter);
+					low.set(to, counter++);
+					stack.push(to);
+					onStack.add(to);
+					work.push({ id: to, next: 0 });
+				} else if (onStack.has(to)) {
+					low.set(
+						frame.id,
+						Math.min(low.get(frame.id)!, index.get(to)!),
+					);
+				}
+				continue;
+			}
+			work.pop();
+			const parent = work[work.length - 1];
+			if (parent)
+				low.set(
+					parent.id,
+					Math.min(low.get(parent.id)!, low.get(frame.id)!),
+				);
+			if (low.get(frame.id) === index.get(frame.id)) {
+				let id: string | undefined;
+				do {
+					id = stack.pop()!;
+					onStack.delete(id);
+					component.set(id, componentCount);
+				} while (id !== frame.id);
+				componentCount++;
+			}
+		}
+	}
+	const cyclic = new Set<string>();
+	for (const link of Object.values(ws.links)) {
+		if (
+			link.from === link.to ||
+			component.get(link.from) === component.get(link.to)
+		)
+			cyclic.add(link.id);
+	}
+	return cyclic;
+}
+
+export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
+	const cyclic = cyclicLinks(ws);
+
+	// How well a node satisfies whatever requires it.
+	const satisfaction = new Map<string, LinkState>();
+	const satisfies = (id: string): LinkState => {
+		const cached = satisfaction.get(id);
+		if (cached) return cached;
+		satisfaction.set(id, "unknown"); // guards against malformed parent loops
+		const node = ws.nodes[id];
+		let state: LinkState = "unknown";
+		const meaning = node && statusMeaning(ws, node);
+		if (meaning) state = MEANING_STATE[meaning];
+		else if (childrenOf(idx, id).length)
+			state = worst(childrenOf(idx, id).map(satisfies));
+		satisfaction.set(id, state);
+		return state;
+	};
+
+	const links = new Map<string, LinkState>();
+	const blocked = new Set<string>();
+	const ruleHit = new Map<string, number>();
+	for (const link of Object.values(ws.links)) {
+		let state: LinkState;
+		if (cyclic.has(link.id) || !ws.nodes[link.to]) state = "blocked";
+		else {
+			const verdict = applyRules(ws, link);
+			if (verdict.hit !== undefined) ruleHit.set(link.id, verdict.hit);
+			state = verdict.outcome ?? satisfies(link.to);
+		}
+		links.set(link.id, state);
+		if (state === "blocked") blocked.add(link.from);
+	}
+
+	const doability = new Map<string, number>();
+	const doable = (id: string): number => {
+		const cached = doability.get(id);
+		if (cached !== undefined) return cached;
+		doability.set(id, 0); // guards against malformed parent loops
+		const node = ws.nodes[id];
+		const kids = childrenOf(idx, id);
+		let value = 100;
+		if (node && statusMeaning(ws, node) === "done") value = 100;
+		else if (blocked.has(id)) value = 0;
+		else if (kids.length)
+			value =
+				kids.reduce((sum, kid) => sum + doable(kid), 0) / kids.length;
+		doability.set(id, value);
+		return value;
+	};
+	for (const id of Object.keys(ws.nodes)) doable(id);
+
+	return { links, blocked, doability, cyclic, ruleHit };
+}
