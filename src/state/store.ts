@@ -37,7 +37,17 @@ export type Dialog =
 	| { kind: "renameWorkspace" }
 	| { kind: "newWorkspace" }
 	| { kind: "message"; title: string; text: string }
+	| { kind: "types"; typeId?: string }
 	| null;
+
+/** The quick peek: a node's full property list next to its card. */
+export interface Peek {
+	id: string;
+	/** The card's box on screen. */
+	rect: { left: number; top: number; right: number; bottom: number };
+	/** Opened by tap or button, so it stays until dismissed. */
+	pinned: boolean;
+}
 
 export interface Toast {
 	message: string;
@@ -67,6 +77,7 @@ export interface AppState {
 	dialog: Dialog;
 	/** A node whose name field should take focus (just created). */
 	editFocus: string | null;
+	peek: Peek | null;
 }
 
 let state: AppState = {
@@ -85,6 +96,7 @@ let state: AppState = {
 	toast: null,
 	dialog: null,
 	editFocus: null,
+	peek: null,
 };
 const listeners = new Set<() => void>();
 
@@ -263,6 +275,7 @@ function open(ws: Workspace): void {
 		focus: null,
 		anchor: null,
 		dialog: null,
+		peek: null,
 	});
 }
 
@@ -407,6 +420,14 @@ export function reveal(linkIds: string[]): void {
 
 export function zoomTo(ids: string[]): void {
 	setState({ focus: { ids, seq: ++focusSeq } });
+}
+
+export function openTypes(typeId?: string): void {
+	setState({ dialog: { kind: "types", typeId }, peek: null });
+}
+
+export function showPeek(peek: Peek | null): void {
+	setState({ peek });
 }
 
 export function togglePanel(): void {

@@ -25,6 +25,7 @@ import {
 	TopBar,
 } from "./chrome";
 import { Inspector } from "./Inspector";
+import { Peek } from "./Peek";
 
 function isTyping(target: EventTarget | null): boolean {
 	return (
@@ -45,7 +46,8 @@ function useShortcuts() {
 			else if (mod && key === "y") redo();
 			else if (mod || e.altKey) return;
 			else if (e.key === "Escape") {
-				if (s.linking) cancelLinking();
+				if (s.peek) setState({ peek: null });
+				else if (s.linking) cancelLinking();
 				else setState({ selection: null });
 			} else if (e.key === "\\") togglePanel();
 			else if (key === "n") createNode();
@@ -85,6 +87,7 @@ export function App() {
 					<Canvas />
 					{panelOpen && <Inspector />}
 				</main>
+				<Peek />
 				<ToastBar />
 				<Dialogs />
 				<ImportInput />

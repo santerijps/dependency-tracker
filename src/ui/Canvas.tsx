@@ -353,7 +353,10 @@ export function Canvas() {
 					if (!getState().linking && childrenOf(idx, n.id).length)
 						toggleExpand(n.id);
 				}}
-				onPaneClick={() => setState({ selection: null })}
+				onPaneClick={() => setState({ selection: null, peek: null })}
+				onMoveStart={() => {
+					if (getState().peek) setState({ peek: null });
+				}}
 				deleteKeyCode={null}
 				selectionKeyCode={null}
 				multiSelectionKeyCode={null}

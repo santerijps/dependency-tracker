@@ -1,6 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { moveNode, subtree, updateLink, updateNode } from "../model/edit";
+import { setNodeType, setValue } from "../model/schema";
 import { ancestors, childrenOf, isRough } from "../model/graph";
 import { statusOption, worst } from "../model/status";
 import type { LinkState, RequiresLink, Workspace } from "../model/types";
@@ -8,23 +9,20 @@ import {
 	commit,
 	createNode,
 	getState,
+	openTypes,
 	removeLink,
 	removeNode,
 	reveal,
 	select,
 	setState,
+	showToast,
 	toggleExpand,
 	useDerived,
 	useStore,
 	zoomTo,
 } from "../state/store";
-import {
-	STATE_LABEL,
-	formatValue,
-	meaningClass,
-	pct,
-	stateClass,
-} from "./format";
+import { STATE_LABEL, meaningClass, pct, stateClass } from "./format";
+import { PropertyField } from "./fields";
 import { Icon, STATE_ICON } from "./icons";
 
 function name(ws: Workspace, id: string): string {
@@ -412,6 +410,14 @@ function NodeEditor({ id }: { id: string }) {
 		patch: { name?: string; description?: string },
 		key: string,
 	) => commit(updateNode(getState().ws, id, patch), `${key}:${id}`);
+	const types = Object.values(ws.types).sort((a, b) =>
+		a.name.localeCompare(b.name),
+	);
+	const changeType = (typeId: string) => {
+		const had = Object.keys(node.values).length > 0;
+		commit(setNodeType(getState().ws, id, typeId || undefined));
+		if (had) showToast("Type changed. Its old values were cleared.", true);
+	};
 	const linkRow = (link: RequiresLink, other: string) => (
 		<li key={link.id}>
 			<button
@@ -467,6 +473,34 @@ function NodeEditor({ id }: { id: string }) {
 						}
 					/>
 				</label>
+				<div class="field">
+					<label class="field-label" for="node-type">
+						Type
+					</label>
+					<span class="input-row">
+						<select
+							id="node-type"
+							class="input"
+							value={node.typeId ?? ""}
+							onChange={(e) => changeType(e.currentTarget.value)}
+						>
+							<option value="">Base node (no type)</option>
+							{types.map((t) => (
+								<option key={t.id} value={t.id}>
+									{t.name || "Untitled type"}
+								</option>
+							))}
+						</select>
+						<button
+							type="button"
+							class="btn o"
+							onClick={() => openTypes(node.typeId)}
+						>
+							<Icon name="types" />
+							<span>Edit types</span>
+						</button>
+					</span>
+				</div>
 				<NodeSelect
 					id="node-parent"
 					label="Part of"
@@ -486,20 +520,26 @@ function NodeEditor({ id }: { id: string }) {
 						{pct(ev.doability.get(id) ?? 100)} doable
 					</span>
 				</div>
-				{type && type.properties.length > 0 && (
-					<dl class="props wide">
-						{type.properties.map((p) => (
-							<Fragment key={p.id}>
-								<dt>{p.name}</dt>
-								<dd>
-									{formatValue(p, node.values[p.id]) || (
-										<span class="muted">—</span>
-									)}
-								</dd>
-							</Fragment>
-						))}
-					</dl>
+				{type && type.properties.length === 0 && (
+					<p class="muted">
+						{type.name || "This type"} has no properties yet.
+					</p>
 				)}
+				{type?.properties.map((p) => (
+					<PropertyField
+						key={p.id}
+						uid={`v-${id}-${p.id}`}
+						prop={p}
+						value={node.values[p.id]}
+						isStatus={p.id === type.statusPropertyId}
+						onCommit={(v) =>
+							commit(
+								setValue(getState().ws, id, p.id, v),
+								`val:${id}:${p.id}`,
+							)
+						}
+					/>
+				))}
 				<h3>Requires ({out.length})</h3>
 				{out.length > 0 && (
 					<ul class="list">{out.map((l) => linkRow(l, l.to))}</ul>

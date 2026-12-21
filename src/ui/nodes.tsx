@@ -3,7 +3,14 @@ import { Fragment } from "preact";
 import { childrenOf } from "../model/graph";
 import { statusOption } from "../model/status";
 import type { GraphNode, NodeType, Workspace } from "../model/types";
-import { toggleExpand, useDerived } from "../state/store";
+import { nodeIssues } from "../model/schema";
+import {
+	getState,
+	showPeek,
+	toggleExpand,
+	useDerived,
+	useStore,
+} from "../state/store";
 import { formatValue, meaningClass, pct } from "./format";
 import { Icon } from "./icons";
 
@@ -72,6 +79,85 @@ function Bar({ value }: { value: number }) {
 	);
 }
 
+let peekTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Hover (mouse only) opens the quick peek after a short pause. */
+function peekHandlers(id: string) {
+	return {
+		onPointerEnter: (e: PointerEvent) => {
+			if (e.pointerType !== "mouse" || e.buttons) return;
+			const el = e.currentTarget as HTMLElement;
+			clearTimeout(peekTimer);
+			peekTimer = setTimeout(() => {
+				if (getState().peek?.pinned) return;
+				showPeek({
+					id,
+					rect: el.getBoundingClientRect(),
+					pinned: false,
+				});
+			}, 450);
+		},
+		onPointerLeave: () => {
+			clearTimeout(peekTimer);
+			const peek = getState().peek;
+			if (peek && !peek.pinned && peek.id === id) showPeek(null);
+		},
+		onPointerDown: () => {
+			clearTimeout(peekTimer);
+			const peek = getState().peek;
+			if (peek && !peek.pinned) showPeek(null);
+		},
+	};
+}
+
+/** Tap or click target for the quick peek; always visible on touch screens. */
+function PeekButton({ id, name }: { id: string; name: string }) {
+	const open = useStore((s) => s.peek?.id === id && s.peek.pinned);
+	return (
+		<button
+			type="button"
+			class={`info nodrag${open ? " on" : ""}`}
+			aria-label={`All properties of ${name || "Untitled"}`}
+			aria-expanded={open}
+			title="All properties"
+			onClick={(e) => {
+				e.stopPropagation();
+				clearTimeout(peekTimer);
+				const card = (e.currentTarget as HTMLElement).closest(
+					".react-flow__node",
+				);
+				showPeek(
+					open || !card
+						? null
+						: {
+								id,
+								rect: card.getBoundingClientRect(),
+								pinned: true,
+							},
+				);
+			}}
+		>
+			<Icon name="info" />
+		</button>
+	);
+}
+
+function BadTag({ count }: { count: number }) {
+	if (!count) return null;
+	return (
+		<span
+			class="bad-tag"
+			title={`${count} ${count === 1 ? "value doesn’t" : "values don’t"} fit the type`}
+		>
+			<Icon name="warn" />
+			{count}
+			<span class="sr">
+				{count === 1 ? " invalid value" : " invalid values"}
+			</span>
+		</span>
+	);
+}
+
 function Handles() {
 	return (
 		<>
@@ -93,12 +179,16 @@ export function CardNode({ id }: NodeProps) {
 	const kids = childrenOf(idx, id).length;
 	const blocked = ev.blocked.has(id);
 	const doable = ev.doability.get(id) ?? 100;
+	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
-		<div class={`card${blocked ? " blk" : ""}`}>
+		<div class={`card${blocked ? " blk" : ""}`} {...peekHandlers(id)}>
 			<Handles />
 			<div class="card-head">
 				{type && <span class="chip">{type.name}</span>}
+				<span class="grow" />
 				<StatusPill ws={ws} node={node} />
+				<BadTag count={bad} />
+				<PeekButton id={id} name={node.name} />
 			</div>
 			<b class="card-name">{node.name || "Untitled"}</b>
 			{node.description && (
@@ -157,6 +247,7 @@ export function GroupNode({ id }: NodeProps) {
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const doable = ev.doability.get(id) ?? 100;
 	const blocked = ev.blocked.has(id);
+	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
 		<div class={`group${blocked ? " blk" : ""}`}>
 			<Handles />
@@ -176,6 +267,7 @@ export function GroupNode({ id }: NodeProps) {
 				{type && <span class="chip">{type.name}</span>}
 				<b>{node.name || "Untitled"}</b>
 				<StatusPill ws={ws} node={node} />
+				<BadTag count={bad} />
 				{blocked && (
 					<span class="blk-tag">
 						<Icon name="blocked" />
@@ -183,6 +275,7 @@ export function GroupNode({ id }: NodeProps) {
 					</span>
 				)}
 				<span class="pct">{pct(doable)}</span>
+				<PeekButton id={id} name={node.name} />
 			</div>
 		</div>
 	);

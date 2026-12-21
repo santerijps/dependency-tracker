@@ -9,6 +9,7 @@ import {
 	importFile,
 	newWorkspace,
 	openSample,
+	openTypes,
 	redo,
 	removeNode,
 	renameWorkspace,
@@ -21,6 +22,7 @@ import {
 	useStore,
 } from "../state/store";
 import { Icon } from "./icons";
+import { TypeEditor } from "./TypeEditor";
 
 export function Logo() {
 	return (
@@ -224,6 +226,15 @@ export function TopBar() {
 			>
 				<Icon name="link" />
 				<span class="lbl">Link</span>
+			</button>
+			<button
+				type="button"
+				class="btn o"
+				title="Edit node types"
+				onClick={() => openTypes()}
+			>
+				<Icon name="types" />
+				<span class="lbl">Types</span>
 			</button>
 			<span class="vr" />
 			<button
@@ -439,6 +450,8 @@ export function Dialogs() {
 					onSubmit={(name) => void newWorkspace(name)}
 				/>
 			);
+		case "types":
+			return <TypeEditor initial={dialog.typeId} />;
 		case "message":
 			return (
 				<Modal

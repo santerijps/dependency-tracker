@@ -23,6 +23,12 @@ const PATHS = {
 	upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
 	ws: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17"/>',
 	child: '<path d="M6 4v10a2 2 0 0 0 2 2h10M14 12l4 4-4 4"/>',
+	types: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13v7M13 16.5h7"/>',
+	info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
+	eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+	up: '<path d="m6 15 6-6 6 6"/>',
+	external:
+		'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;
