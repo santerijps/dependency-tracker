@@ -5,7 +5,13 @@ import { setNodeType, setValue } from "../model/schema";
 import { ancestors, childrenOf, isRough } from "../model/graph";
 import { matchingClauses } from "../model/rules";
 import { statusOption, worst } from "../model/status";
-import type { LinkState, RequiresLink, Workspace } from "../model/types";
+import type {
+	LinkState,
+	PropertyDef,
+	PropertyValue,
+	RequiresLink,
+	Workspace,
+} from "../model/types";
 import {
 	commit,
 	createNode,
@@ -22,7 +28,8 @@ import {
 	useStore,
 	zoomTo,
 } from "../state/store";
-import { STATE_LABEL, meaningClass, pct, stateClass } from "./format";
+import { STATE_LABEL, children, pct, stateClass } from "./format";
+import { StatusPill } from "./nodes";
 import { PropertyField } from "./fields";
 import { RulesEditor } from "./RulesEditor";
 import { Icon, STATE_ICON } from "./icons";
@@ -58,6 +65,34 @@ function Close() {
 	);
 }
 
+/** A list of names: "A", "A and B", "A, B and 2 more". */
+function names(list: string[]): string {
+	if (list.length <= 1) return list[0] ?? "";
+	if (list.length === 2) return `${list[0]} and ${list[1]}`;
+	if (list.length === 3) return `${list[0]}, ${list[1]} and ${list[2]}`;
+	return `${list[0]}, ${list[1]} and ${list.length - 2} more`;
+}
+
+/** Done options can't be chosen while children are unfinished; says why. */
+function statusLimits(
+	prop: PropertyDef,
+	value: PropertyValue | undefined,
+	openKids: string[],
+): { disabled: string[]; note?: string } | undefined {
+	if (!openKids.length) return undefined;
+	const done = (prop.options ?? []).filter((o) => o.meaning === "done");
+	if (!done.length) return undefined;
+	const isDone = done.some((o) => o.id === value);
+	const n = children(openKids.length);
+	const verb = openKids.length === 1 ? "isn’t" : "aren’t";
+	return {
+		disabled: done.map((o) => o.id),
+		note: isDone
+			? `Counts as partly done: ${n} ${verb} done yet (${names(openKids)}).`
+			: `Can’t be ${done[0]!.label} while ${n} ${verb} done: ${names(openKids)}.`,
+	};
+}
+
 /** Why a link is in its state, in words. */
 function reason(
 	ws: Workspace,
@@ -65,6 +100,8 @@ function reason(
 	state: LinkState,
 	cyclic: boolean,
 	hit: number | undefined,
+	/** The target's unfinished children, when it is marked done. */
+	open: string[] | undefined,
 ): string {
 	if (cyclic) return "These links form a cycle.";
 	const target = ws.nodes[link.to];
@@ -82,6 +119,8 @@ function reason(
 		partial: "partly done",
 		notDone: "not done",
 	} as const;
+	if (option?.meaning && open?.length)
+		return `${noMatch}${name(ws, link.to)} is marked ${option.label}, but ${children(open.length)} of it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as partly done.`;
 	if (option?.meaning)
 		return `${noMatch}${name(ws, link.to)} is ${option.label} (${meaning[option.meaning]}).`;
 	if (state === "unknown")
@@ -289,6 +328,7 @@ function LinkPaths({ linkIds }: { linkIds: string[] }) {
 									overall,
 									ev.cyclic.has(first.id),
 									ev.ruleHit.get(first.id),
+									ev.unfinished.get(first.to),
 								)
 							: `${states.filter((s) => s === "blocked").length} of ${links.length} links blocked.`}
 					</div>
@@ -412,8 +452,14 @@ function NodeEditor({ id }: { id: string }) {
 	const node = ws.nodes[id];
 	if (!node) return null;
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
-	const option = statusOption(ws, node);
 	const kids = childrenOf(idx, id);
+	// Children that aren't done keep this node from being done.
+	const openKids = kids
+		.filter((k) => {
+			const p = ev.progress.get(k);
+			return p === "warning" || p === "blocked";
+		})
+		.map((k) => name(ws, k));
 	const out = Object.values(ws.links).filter((l) => l.from === id);
 	const into = Object.values(ws.links).filter((l) => l.to === id);
 	const inside = subtree(ws, id);
@@ -522,11 +568,11 @@ function NodeEditor({ id }: { id: string }) {
 					onChange={(v) => commit(moveNode(getState().ws, id, v))}
 				/>
 				<div class="facts">
-					{option && (
-						<span class={`pill ${meaningClass(option.meaning)}`}>
-							{option.label}
-						</span>
-					)}
+					<StatusPill
+						ws={ws}
+						node={node}
+						open={ev.unfinished.get(id)}
+					/>
 					{ev.blocked.has(id) && <StatePill state="blocked" />}
 					<span class="pill">
 						{pct(ev.doability.get(id) ?? 100)} doable
@@ -544,6 +590,11 @@ function NodeEditor({ id }: { id: string }) {
 						prop={p}
 						value={node.values[p.id]}
 						isStatus={p.id === type.statusPropertyId}
+						statusLimits={
+							p.id === type.statusPropertyId
+								? statusLimits(p, node.values[p.id], openKids)
+								: undefined
+						}
 						onCommit={(v) =>
 							commit(
 								setValue(getState().ws, id, p.id, v),

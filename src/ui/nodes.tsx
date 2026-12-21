@@ -11,7 +11,7 @@ import {
 	useDerived,
 	useStore,
 } from "../state/store";
-import { formatValue, meaningClass, pct } from "./format";
+import { children, formatValue, meaningClass, pct } from "./format";
 import { Icon } from "./icons";
 
 export const CARD_WIDTH = 248;
@@ -67,7 +67,11 @@ function textWidth(text: string, font: string): number {
 }
 
 /** Width an expanded node's header needs, matching .group-head's CSS. */
-export function groupHeaderWidth(ws: Workspace, id: string): number {
+export function groupHeaderWidth(
+	ws: Workspace,
+	id: string,
+	open?: number,
+): number {
 	const node = ws.nodes[id];
 	if (!node) return 0;
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
@@ -81,7 +85,9 @@ export function groupHeaderWidth(ws: Workspace, id: string): number {
 		items++;
 	}
 	if (option) {
-		w += textWidth(option.label, `500 12.5px ${sans}`) + 34;
+		w +=
+			textWidth(option.label + openSuffix(open), `500 12.5px ${sans}`) +
+			34;
 		items++;
 	}
 	if (Object.keys(nodeIssues(ws, node)).length) {
@@ -91,15 +97,37 @@ export function groupHeaderWidth(ws: Workspace, id: string): number {
 	return w + items * 8 + 4;
 }
 
-function StatusPill({ ws, node }: { ws: Workspace; node: GraphNode }) {
+/** Shown after the status when a node marked done still has unfinished children. */
+export function openSuffix(open: number | undefined): string {
+	return open ? ` · ${open} open` : "";
+}
+
+export function StatusPill({
+	ws,
+	node,
+	open,
+}: {
+	ws: Workspace;
+	node: GraphNode;
+	/** Unfinished children of a node marked done: it counts as partly done. */
+	open?: string[];
+}) {
 	const option = statusOption(ws, node);
 	if (!option) return null;
-	const cls = meaningClass(option.meaning);
+	const cls = open?.length ? "warn" : meaningClass(option.meaning);
 	return (
-		<span class={`pill ${cls}`}>
+		<span
+			class={`pill ${cls}`}
+			title={
+				open?.length
+					? `Marked ${option.label}, but ${children(open.length)} ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as partly done`
+					: undefined
+			}
+		>
 			{cls === "met" && <Icon name="ok" />}
 			{cls === "warn" && <Icon name="warn" />}
 			{option.label}
+			{openSuffix(open?.length)}
 		</span>
 	);
 }
@@ -222,7 +250,7 @@ export function CardNode({ id }: NodeProps) {
 			<div class="card-head">
 				{type && <span class="chip">{type.name}</span>}
 				<span class="grow" />
-				<StatusPill ws={ws} node={node} />
+				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
 				<BadTag count={bad} />
 				<PeekButton id={id} name={node.name} />
 			</div>
@@ -302,7 +330,7 @@ export function GroupNode({ id }: NodeProps) {
 				</button>
 				{type && <span class="chip">{type.name}</span>}
 				<b>{node.name || "Untitled"}</b>
-				<StatusPill ws={ws} node={node} />
+				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
 				<BadTag count={bad} />
 				{blocked && (
 					<span class="blk-tag">

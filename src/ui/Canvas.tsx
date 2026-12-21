@@ -208,8 +208,11 @@ export function Canvas() {
 				groups.has(id)
 					? {
 							width:
-								groupHeaderWidth(ws, id) +
-								(ev.blocked.has(id) ? 80 : 0),
+								groupHeaderWidth(
+									ws,
+									id,
+									ev.unfinished.get(id)?.length,
+								) + (ev.blocked.has(id) ? 80 : 0),
 							height: 0,
 						}
 					: cardSize(ws, id),
