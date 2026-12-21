@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { subtree } from "../model/edit";
 import {
@@ -17,11 +17,13 @@ import {
 	startLinking,
 	cancelLinking,
 	switchWorkspace,
+	toggleChrome,
 	togglePanel,
 	undo,
 	useStore,
 } from "../state/store";
 import { Icon } from "./icons";
+import { Palette } from "./Palette";
 import { TypeEditor } from "./TypeEditor";
 
 export function Logo() {
@@ -199,6 +201,26 @@ function WorkspaceMenu() {
 	);
 }
 
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+
+const SHORTCUTS: [string[], string][] = [
+	[["/"], "Search"],
+	[[MOD, "K"], "Search, also while typing"],
+	[["N"], "New node"],
+	[["L"], "Link mode: click what needs it, then what it needs"],
+	[["Tab"], "Move between nodes, links and controls"],
+	[["←", "↑", "→", "↓"], "Move to the nearest node that way"],
+	[["Enter"], "Select a node; again to expand or collapse it"],
+	[["Delete"], "Delete the selection"],
+	[["Esc"], "Close, cancel, or clear the selection"],
+	[["\\"], "Show or hide the side panel"],
+	[["F"], "Show or hide the toolbar and controls"],
+	[["T"], "Edit node types"],
+	[[MOD, "Z"], "Undo"],
+	[[MOD, "Shift", "Z"], "Redo"],
+	[["?"], "This list"],
+];
+
 export function TopBar() {
 	const panelOpen = useStore((s) => s.panelOpen);
 	const canUndo = useStore((s) => s.past.length > 0);
@@ -208,6 +230,16 @@ export function TopBar() {
 		<header class="top">
 			<WorkspaceMenu />
 			<span class="sp" />
+			<button
+				type="button"
+				class="btn o search-btn"
+				title="Search (/ or Ctrl+K)"
+				onClick={() => setState({ dialog: { kind: "search" } })}
+			>
+				<Icon name="search" />
+				<span class="lbl">Search</span>
+				<kbd class="lbl">/</kbd>
+			</button>
 			<button
 				type="button"
 				class="btn o"
@@ -256,6 +288,24 @@ export function TopBar() {
 				onClick={redo}
 			>
 				<Icon name="redo" />
+			</button>
+			<button
+				type="button"
+				class="btn ic"
+				aria-label="Keyboard shortcuts"
+				title="Keyboard shortcuts (?)"
+				onClick={() => setState({ dialog: { kind: "shortcuts" } })}
+			>
+				<Icon name="keyboard" />
+			</button>
+			<button
+				type="button"
+				class="btn ic"
+				aria-label="Hide toolbar and controls"
+				title="Hide toolbar and controls (F)"
+				onClick={toggleChrome}
+			>
+				<Icon name="expand" />
 			</button>
 			<button
 				type="button"
@@ -452,6 +502,35 @@ export function Dialogs() {
 			);
 		case "types":
 			return <TypeEditor initial={dialog.typeId} />;
+		case "search":
+			return <Palette />;
+		case "shortcuts":
+			return (
+				<Modal
+					title="Keyboard shortcuts"
+					actions={
+						<button type="submit" class="btn p">
+							Close
+						</button>
+					}
+				>
+					<dl class="keys-list">
+						{SHORTCUTS.map(([keys, what]) => (
+							<Fragment key={what}>
+								<dt>
+									{keys.map((k, i) => (
+										<Fragment key={k}>
+											{i > 0 && " "}
+											<kbd>{k}</kbd>
+										</Fragment>
+									))}
+								</dt>
+								<dd>{what}</dd>
+							</Fragment>
+						))}
+					</dl>
+				</Modal>
+			);
 		case "message":
 			return (
 				<Modal
@@ -466,6 +545,21 @@ export function Dialogs() {
 				</Modal>
 			);
 	}
+}
+
+/** The only control left when the toolbar is hidden. */
+export function ShowChrome() {
+	return (
+		<button
+			type="button"
+			class="btn o show-chrome"
+			title="Show toolbar and controls (F)"
+			onClick={toggleChrome}
+		>
+			<Icon name="expand" />
+			<span>Show toolbar</span>
+		</button>
+	);
 }
 
 export function ToastBar() {

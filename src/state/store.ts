@@ -13,7 +13,12 @@ import {
 	parseWorkspaceFile,
 	serializeWorkspace,
 } from "../model/file";
-import { indexGraph, revealLinks, type GraphIndex } from "../model/graph";
+import {
+	ancestors,
+	indexGraph,
+	revealLinks,
+	type GraphIndex,
+} from "../model/graph";
 import { sampleWorkspace } from "../model/sample";
 import { evaluate, type Evaluation } from "../model/status";
 import type { Workspace } from "../model/types";
@@ -38,6 +43,8 @@ export type Dialog =
 	| { kind: "newWorkspace" }
 	| { kind: "message"; title: string; text: string }
 	| { kind: "types"; typeId?: string }
+	| { kind: "search" }
+	| { kind: "shortcuts" }
 	| null;
 
 /** The quick peek: a node's full property list next to its card. */
@@ -67,6 +74,8 @@ export interface AppState {
 	expanded: ReadonlySet<string>;
 	selection: Selection;
 	panelOpen: boolean;
+	/** The top bar and canvas controls, hidden for more room. */
+	chromeHidden: boolean;
 	/** Ask the canvas to zoom to these nodes once they are laid out. */
 	focus: { ids: string[]; seq: number } | null;
 	/** Keep this node where it is on screen through the next layout. */
@@ -90,6 +99,7 @@ let state: AppState = {
 	expanded: new Set(),
 	selection: null,
 	panelOpen: false,
+	chromeHidden: readSetting<boolean>("chromeHidden", false),
 	focus: null,
 	anchor: null,
 	linking: null,
@@ -428,6 +438,29 @@ export function openTypes(typeId?: string): void {
 
 export function showPeek(peek: Peek | null): void {
 	setState({ peek });
+}
+
+export function toggleChrome(): void {
+	setState((s) => {
+		writeSetting("chromeHidden", !s.chromeHidden);
+		return { chromeHidden: !s.chromeHidden };
+	});
+}
+
+/** Expands the node's ancestors, selects it and zooms to it. */
+export function goTo(id: string): void {
+	setState((s) => {
+		if (!s.ws.nodes[id]) return {};
+		const expanded = new Set(s.expanded);
+		for (const a of ancestors(s.ws, id)) expanded.add(a);
+		return {
+			expanded,
+			selection: { kind: "node", id },
+			panelOpen: true,
+			dialog: null,
+			focus: { ids: [id], seq: ++focusSeq },
+		};
+	});
 }
 
 export function togglePanel(): void {

@@ -7,6 +7,20 @@ why, down to the exact link.
 - Spec: [docs/spec.md](docs/spec.md)
 - Designs: [docs/design/index.html](docs/design/index.html)
 
+## Keyboard
+
+Press `?` in the app for the full list.
+
+| Keys                         | What it does                                   |
+| ---------------------------- | ---------------------------------------------- |
+| `/` or `Ctrl/⌘+K`            | Search every node, including hidden ones       |
+| `Tab`, then arrow keys       | Move between nodes                             |
+| `Enter`                      | Select a node; again to expand or collapse it  |
+| `N` / `L`                    | New node / link mode                           |
+| `\` / `F`                    | Hide the side panel / the toolbar and controls |
+| `T`                          | Edit node types                                |
+| `Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z` | Undo, redo                                     |
+
 ## Develop
 
 Needs [Bun](https://bun.com) 1.5 or later.

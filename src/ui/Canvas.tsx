@@ -25,7 +25,7 @@ import {
 import { EmptyState, LinkHint } from "./chrome";
 import { EdgeMarkers, LinkEdge, type LinkEdgeData } from "./edges";
 import { Icon } from "./icons";
-import { CardNode, GroupNode, cardSize } from "./nodes";
+import { CardNode, GroupNode, cardSize, groupHeaderWidth } from "./nodes";
 
 const nodeTypes = { card: CardNode, group: GroupNode };
 const edgeTypes = { link: LinkEdge };
@@ -162,7 +162,8 @@ function Summary() {
 }
 
 export function Canvas() {
-	const { ws, idx } = useDerived();
+	const chromeHidden = useStore((s) => s.chromeHidden);
+	const { ws, idx, ev } = useDerived();
 	const expanded = useStore((s) => s.expanded);
 	const selection = useStore((s) => s.selection);
 	const focus = useStore((s) => s.focus);
@@ -192,6 +193,8 @@ export function Canvas() {
 				),
 			),
 			cardSize: (id) => cardSize(ws, id),
+			groupWidth: (id) =>
+				groupHeaderWidth(ws, id) + (ev.blocked.has(id) ? 80 : 0),
 			edges,
 		}).then((boxes) => {
 			if (cancelled) return;
@@ -219,7 +222,7 @@ export function Canvas() {
 		return () => {
 			cancelled = true;
 		};
-	}, [ws, idx, visible, edges, expanded, getViewport, setViewport]);
+	}, [ws, idx, ev, visible, edges, expanded, getViewport, setViewport]);
 
 	// After a layout settles: fit the first time, then honour zoom requests.
 	const fitted = useRef(false);
@@ -366,12 +369,16 @@ export function Canvas() {
 					gap={22}
 					size={1.4}
 				/>
-				<Panel position="bottom-left">
-					<ZoomControls />
-				</Panel>
-				<Panel position="bottom-right">
-					<Summary />
-				</Panel>
+				{!chromeHidden && (
+					<Panel position="bottom-left">
+						<ZoomControls />
+					</Panel>
+				)}
+				{!chromeHidden && (
+					<Panel position="bottom-right">
+						<Summary />
+					</Panel>
+				)}
 			</ReactFlow>
 			{visible.length === 0 ? (
 				<EmptyState />

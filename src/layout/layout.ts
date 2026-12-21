@@ -16,6 +16,8 @@ export interface LayoutInput {
 	expanded: ReadonlySet<string>;
 	/** Size of a node drawn as a card (collapsed or childless). */
 	cardSize: (id: string) => { width: number; height: number };
+	/** Width an expanded node needs for its header to fit. */
+	groupWidth?: (id: string) => number;
 	edges: VisibleEdge[];
 }
 
@@ -56,7 +58,7 @@ export async function layout(input: LayoutInput): Promise<Map<string, Box>> {
 					layoutOptions: {
 						"elk.padding": `[top=${GROUP_HEADER + 16},left=16,bottom=16,right=16]`,
 						"elk.nodeSize.constraints": "MINIMUM_SIZE",
-						"elk.nodeSize.minimum": "(340, 120)",
+						"elk.nodeSize.minimum": `(${Math.max(340, Math.ceil(input.groupWidth?.(id) ?? 0))}, 120)`,
 					},
 				}
 			: { id, ...input.cardSize(id) };

@@ -4,7 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "bun ./src/index.html",
-		"build": "bun build ./src/index.html --outdir dist --minify --splitting"
+		"build": "rm -rf dist && bun build ./src/index.html --outdir dist --minify --splitting"
 	},
 	"dependencies": {
 		"@xyflow/react": "^13.1.0",

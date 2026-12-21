@@ -55,6 +55,42 @@ export function cardSize(
 	};
 }
 
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/** Text width in px, measured with the font the header uses. */
+function textWidth(text: string, font: string): number {
+	if (measureCtx === undefined)
+		measureCtx = document.createElement("canvas").getContext("2d");
+	if (!measureCtx) return text.length * 8.5;
+	measureCtx.font = font;
+	return measureCtx.measureText(text).width;
+}
+
+/** Width an expanded node's header needs, matching .group-head's CSS. */
+export function groupHeaderWidth(ws: Workspace, id: string): number {
+	const node = ws.nodes[id];
+	if (!node) return 0;
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const option = statusOption(ws, node);
+	const sans = '"Geist", system-ui, sans-serif';
+	let w = 20 + 28 + 40 + 24; // padding, collapse button, percentage, info
+	let items = 4;
+	w += textWidth(node.name || "Untitled", `600 14.5px ${sans}`);
+	if (type) {
+		w += textWidth(type.name, '500 12px "Geist Mono", monospace') + 14;
+		items++;
+	}
+	if (option) {
+		w += textWidth(option.label, `500 12.5px ${sans}`) + 34;
+		items++;
+	}
+	if (Object.keys(nodeIssues(ws, node)).length) {
+		w += 36;
+		items++;
+	}
+	return w + items * 8 + 4;
+}
+
 function StatusPill({ ws, node }: { ws: Workspace; node: GraphNode }) {
 	const option = statusOption(ws, node);
 	if (!option) return null;

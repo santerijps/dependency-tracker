@@ -1,21 +1,5 @@
 @import "../node_modules/@xyflow/react/dist/base.css";
 
-@font-face {
-	font-family: "Geist";
-	src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2")
-		format("woff2");
-	font-weight: 100 900;
-	font-display: swap;
-}
-
-@font-face {
-	font-family: "Geist Mono";
-	src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2")
-		format("woff2");
-	font-weight: 100 900;
-	font-display: swap;
-}
-
 :root {
 	color-scheme: light dark;
 	--bg: light-dark(#e9eaec, #141517);
@@ -252,8 +236,22 @@ button {
 	border-radius: 10px;
 }
 
-.react-flow__node.dim {
-	opacity: 0.32;
+/*
+ * Dimming keeps text at full contrast (WCAG 1.4.3): everything not on the
+ * selected path turns grey and flat instead of transparent.
+ */
+.react-flow__node.dim .card {
+	color: var(--mut);
+	border-color: var(--soft);
+	box-shadow: none;
+	background: var(--sunk);
+}
+
+.react-flow__node.dim .card .chip,
+.react-flow__node.dim .card .pill,
+.react-flow__node.dim .card .bar,
+.react-flow__node.dim .card .blk-tag {
+	filter: grayscale(1);
 }
 
 .react-flow__node:focus-visible {
@@ -550,10 +548,24 @@ button {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	/* Shrinks last: the chip and status give way first. */
+	flex: 0 0.1 auto;
+	min-width: 4ch;
+	margin-right: auto;
 }
 
-.group-head .pill:first-of-type {
-	margin-left: auto;
+/* When space runs out the chip and status give way before the name does. */
+.group-head .chip,
+.group-head .pill {
+	flex: 0 4 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.group-head .pct {
+	flex: none;
 }
 
 /* ---------- edges ---------- */
@@ -665,7 +677,16 @@ button {
 }
 
 .edge-label.dim {
-	opacity: 0.35;
+	color: var(--mut);
+	border-color: var(--soft);
+	background: var(--sunk);
+	box-shadow: none;
+}
+
+.edge-label.dim .rough,
+.edge-label.dim .cnt,
+.edge-label.dim .icon {
+	color: var(--mut);
 }
 
 .edge-label .cnt {
@@ -2099,4 +2120,184 @@ table.pt {
 .cl.operand .tok-src {
 	flex: 1 1 140px;
 	min-width: 0;
+}
+
+/* ---------- search palette, shortcuts, hidden chrome ---------- */
+
+.search-btn kbd {
+	margin-left: 4px;
+}
+
+.modal.pal {
+	width: min(640px, calc(100vw - 32px));
+	max-height: min(560px, calc(100vh - 80px));
+	margin-top: 10vh;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.modal.pal:not([open]) {
+	display: none;
+}
+
+.pal .q {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 14px;
+	border-bottom: 1px solid var(--soft);
+	flex: none;
+}
+
+.pal .q .icon {
+	width: 18px;
+	height: 18px;
+	color: var(--mut);
+	flex: none;
+}
+
+.pal .q input {
+	flex: 1;
+	min-width: 0;
+	height: 54px;
+	border: 0;
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	font-size: 16px;
+}
+
+.pal .q input:focus-visible {
+	outline: none;
+}
+
+.pal .q:focus-within {
+	box-shadow: inset 0 -2px 0 var(--acc);
+}
+
+.res-list {
+	list-style: none;
+	margin: 0;
+	padding: 6px;
+	overflow: auto;
+	flex: 1;
+	min-height: 0;
+}
+
+.res-list:empty {
+	display: none;
+}
+
+.grpT {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--mut);
+	padding: 8px 10px 4px;
+}
+
+.res {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 44px;
+	padding: 4px 10px;
+	border-radius: 8px;
+	cursor: pointer;
+}
+
+.res.on {
+	background: var(--accbg);
+}
+
+.res .chip {
+	flex: none;
+}
+
+.res-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.res-name,
+.res-field {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.res-name {
+	font-weight: 500;
+}
+
+.res-field {
+	font-size: 12.5px;
+	color: var(--mut);
+}
+
+.res .meta {
+	flex: none;
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12.5px;
+	color: var(--mut);
+}
+
+.res mark {
+	background: light-dark(#fde58a, #6b5410);
+	color: inherit;
+	border-radius: 2px;
+}
+
+.pal-empty {
+	margin: 0;
+	padding: 18px 16px;
+	color: var(--mut);
+}
+
+.pal .ft {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 16px;
+	padding: 8px 14px;
+	border-top: 1px solid var(--soft);
+	font-size: 12.5px;
+	color: var(--mut);
+	flex: none;
+}
+
+.keys-list {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 8px 16px;
+	margin: 4px 0 0;
+	font-size: 14px;
+	align-items: baseline;
+}
+
+.keys-list dt {
+	white-space: nowrap;
+}
+
+.keys-list dd {
+	margin: 0;
+	color: var(--mut);
+}
+
+.modal:has(.keys-list) {
+	width: min(560px, calc(100vw - 32px));
+}
+
+.show-chrome {
+	position: fixed;
+	top: 10px;
+	left: 10px;
+	z-index: 15;
+	background: var(--card);
+	box-shadow: var(--shadow);
 }
