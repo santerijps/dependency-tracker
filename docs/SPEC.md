@@ -1,4 +1,4 @@
-# Dependency Tracker — MVP Spec (v1.1)
+# Dependency Tracker — MVP Spec (v1.2)
 
 > Draw your ecosystem as **nodes inside nodes**, connect them with **dependency edges at any
 > level**, and look at the same graph **from the top or as deep as you like**.
@@ -128,8 +128,10 @@ automatically.
 - A top-level node has **level 1**, its children level 2, and so on.
 - The **depth** control (1 · 2 · 3 · All) sets the deepest level drawn, relative to the current
   focus (§4.4).
-- A drawn node whose children are **below** the depth is **collapsed**: a card with
-  `▸ 3 endpoints` (child counts by type label). A drawn node whose children are within the depth
+- A drawn node whose children are **below** the depth is **collapsed**: a card with its type,
+  its name, its **description** and `▸ 3 endpoints` (child counts by type label). The
+  description is the first paragraph of the markdown as plain text, cut to two lines with `…`.
+  The full text is in the inspector. A node with no description shows nothing there. A drawn node whose children are within the depth
   is **expanded**: a container box with its children inside, like the sketch.
 - Any node can be expanded or collapsed by hand (click `▸`/`▾`). Manual toggles override the
   depth until the depth changes.
@@ -212,8 +214,9 @@ A workspace can have dozens of top-level nodes, so the graph is an endless canva
   visible area. Click or drag in it to move the view. It turns on by itself when the graph does
   not fit at 100 %, and stays as the user leaves it once toggled.
 - **Semantic zoom**, so a zoomed-out graph stays readable:
-  - Below 75 %, cards show only the type colour and the name, and count pills show only on
-    highlighted edges.
+  - Below 90 %, cards show the type colour, the name and one line of description, and count
+    pills show only on highlighted edges.
+  - Below 50 %, the description is hidden too.
   - Below 35 %, cards become coloured blocks with names on hover. Edges between the same two
     columns are bundled.
 - **Finding things in a big graph**: selecting a node in the outline or search pans the view to
@@ -322,7 +325,7 @@ nodes).
 
 ## 9. Screens (see the mockups)
 
-1. **Depth 1**: SAVU, cmapi and Payments API as collapsed cards. Rolled-up edges: `4 deps` to
+1. **Depth 1**: SAVU, cmapi and Payments API as collapsed cards, each with its description. Rolled-up edges: `4 deps` to
    cmapi, `1 dep` to Payments API. Outline left, inspector right.
 2. **Depth 2**: the same graph with each node opened one level, like the original sketch:
    containers with features and endpoints, and edges between them.
@@ -332,7 +335,7 @@ nodes).
    numbered edges and the exact nodes they connect. Payments API is dimmed.
 5. **Creating**: the new-node popover inside cmapi, and adding a dependency from the inspector by
    search, with "create and link" for a node that doesn't exist yet.
-6. **Many top-level nodes**: 32 top-level nodes at 75 %, panned so part of the graph is off
+6. **Many top-level nodes**: 32 top-level nodes at 80 %, each with a one-line description, panned so part of the graph is off
    screen. cmapi is selected, its four users and one dependency are highlighted, and the rest is
    dimmed. The minimap, zoom control and type filter chips are shown.
 
