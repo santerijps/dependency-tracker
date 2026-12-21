@@ -1,14 +1,58 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import {
+	addLink,
+	addNode,
+	deleteLink,
+	deleteNode,
+	duplicateWorkspace,
+	emptyWorkspace,
+	subtree,
+} from "../model/edit";
+import {
+	FileError,
+	parseWorkspaceFile,
+	serializeWorkspace,
+} from "../model/file";
 import { indexGraph, revealLinks, type GraphIndex } from "../model/graph";
 import { sampleWorkspace } from "../model/sample";
 import { evaluate, type Evaluation } from "../model/status";
 import type { Workspace } from "../model/types";
+import {
+	deleteWorkspace as dbDelete,
+	listWorkspaces,
+	loadWorkspace,
+	metaOf,
+	readSetting,
+	saveWorkspace,
+	writeSetting,
+	type WorkspaceMeta,
+} from "./persist";
 
 export type Selection =
 	{ kind: "node"; id: string } | { kind: "links"; linkIds: string[] } | null;
 
+export type Dialog =
+	| { kind: "deleteNode"; id: string }
+	| { kind: "deleteWorkspace" }
+	| { kind: "renameWorkspace" }
+	| { kind: "newWorkspace" }
+	| { kind: "message"; title: string; text: string }
+	| null;
+
+export interface Toast {
+	message: string;
+	undo: boolean;
+	seq: number;
+}
+
 export interface AppState {
+	ready: boolean;
 	ws: Workspace;
+	workspaces: WorkspaceMeta[];
+	/** False when the browser refuses storage; edits then live only in this tab. */
+	storageOk: boolean;
+	past: Workspace[];
+	future: Workspace[];
 	/** Ids of nodes expanded in place. */
 	expanded: ReadonlySet<string>;
 	selection: Selection;
@@ -17,15 +61,30 @@ export interface AppState {
 	focus: { ids: string[]; seq: number } | null;
 	/** Keep this node where it is on screen through the next layout. */
 	anchor: string | null;
+	/** Link mode: the next node clicked becomes the dependency of `from`. */
+	linking: { from?: string } | null;
+	toast: Toast | null;
+	dialog: Dialog;
+	/** A node whose name field should take focus (just created). */
+	editFocus: string | null;
 }
 
 let state: AppState = {
-	ws: sampleWorkspace(),
+	ready: false,
+	ws: emptyWorkspace("My workspace"),
+	workspaces: [],
+	storageOk: true,
+	past: [],
+	future: [],
 	expanded: new Set(),
 	selection: null,
 	panelOpen: false,
 	focus: null,
 	anchor: null,
+	linking: null,
+	toast: null,
+	dialog: null,
+	editFocus: null,
 };
 const listeners = new Set<() => void>();
 
@@ -38,6 +97,8 @@ export function setState(
 ): void {
 	const patch = typeof update === "function" ? update(state) : update;
 	state = { ...state, ...patch };
+	if (patch.expanded)
+		writeSetting(`expanded:${state.ws.id}`, [...patch.expanded]);
 	for (const listener of listeners) listener();
 }
 
@@ -83,7 +144,230 @@ export function useDerived(): Derived & { ws: Workspace } {
 	return { ws, ...derive(ws) };
 }
 
-/* ---------- actions ---------- */
+/* ---------- saving ---------- */
+
+const SAVE_DELAY = 300;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let unsaved: Workspace | undefined;
+
+async function writeNow(ws: Workspace): Promise<void> {
+	if (!state.storageOk) return;
+	try {
+		await saveWorkspace(ws);
+		const meta = metaOf(ws);
+		setState((s) => ({
+			workspaces: [
+				...s.workspaces.filter((w) => w.id !== ws.id),
+				meta,
+			].sort((a, b) => a.name.localeCompare(b.name)),
+		}));
+	} catch {
+		setState({ storageOk: false });
+	}
+}
+
+function scheduleSave(ws: Workspace): void {
+	unsaved = ws;
+	clearTimeout(saveTimer);
+	saveTimer = setTimeout(flushSave, SAVE_DELAY);
+}
+
+export async function flushSave(): Promise<void> {
+	clearTimeout(saveTimer);
+	const ws = unsaved;
+	unsaved = undefined;
+	if (ws) await writeNow(ws);
+}
+
+/* ---------- history ---------- */
+
+const HISTORY_LIMIT = 100;
+const COALESCE_MS = 1000;
+let lastKey: string | undefined;
+let lastAt = 0;
+
+/**
+ * Replace the workspace with an edited version and remember the old one for undo.
+ * Edits with the same `coalesce` key in quick succession (typing) undo as one step.
+ */
+export function commit(next: Workspace, coalesce?: string): void {
+	const prev = state.ws;
+	if (next === prev) return;
+	const now = Date.now();
+	const merge =
+		coalesce !== undefined &&
+		coalesce === lastKey &&
+		now - lastAt < COALESCE_MS;
+	lastKey = coalesce;
+	lastAt = now;
+	setState((s) => ({
+		ws: next,
+		past: merge ? s.past : [...s.past, prev].slice(-HISTORY_LIMIT),
+		future: [],
+	}));
+	scheduleSave(next);
+}
+
+export function undo(): void {
+	const prev = state.past[state.past.length - 1];
+	if (!prev) return;
+	lastKey = undefined;
+	setState((s) => ({
+		ws: prev,
+		past: s.past.slice(0, -1),
+		future: [s.ws, ...s.future],
+		toast: null,
+	}));
+	scheduleSave(prev);
+}
+
+export function redo(): void {
+	const next = state.future[0];
+	if (!next) return;
+	lastKey = undefined;
+	setState((s) => ({
+		ws: next,
+		past: [...s.past, s.ws],
+		future: s.future.slice(1),
+	}));
+	scheduleSave(next);
+}
+
+let toastSeq = 0;
+
+export function showToast(message: string, undoable = false): void {
+	const seq = ++toastSeq;
+	setState({ toast: { message, undo: undoable, seq } });
+	setTimeout(() => {
+		if (state.toast?.seq === seq) setState({ toast: null });
+	}, 6000);
+}
+
+/* ---------- workspaces ---------- */
+
+/** Make `ws` the open workspace, with fresh history and its saved expansion. */
+function open(ws: Workspace): void {
+	lastKey = undefined;
+	writeSetting("current", ws.id);
+	setState({
+		ws,
+		past: [],
+		future: [],
+		expanded: new Set(
+			readSetting<string[]>(`expanded:${ws.id}`, []).filter(
+				(id) => ws.nodes[id],
+			),
+		),
+		selection: null,
+		linking: null,
+		focus: null,
+		anchor: null,
+		dialog: null,
+	});
+}
+
+export async function init(): Promise<void> {
+	try {
+		const workspaces = await listWorkspaces();
+		const currentId = readSetting<string | undefined>("current", undefined);
+		const id =
+			workspaces.find((w) => w.id === currentId)?.id ?? workspaces[0]?.id;
+		const ws = id ? await loadWorkspace(id) : undefined;
+		setState({ workspaces });
+		if (ws) open(ws);
+		else await createWorkspace(emptyWorkspace("My workspace"));
+	} catch {
+		setState({ storageOk: false });
+		open(emptyWorkspace("My workspace"));
+	}
+	setState({ ready: true });
+	addEventListener("pagehide", () => void flushSave());
+	addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "hidden") void flushSave();
+	});
+}
+
+export async function switchWorkspace(id: string): Promise<void> {
+	if (id === state.ws.id) return;
+	await flushSave();
+	const ws = await loadWorkspace(id).catch(() => undefined);
+	if (ws) open(ws);
+	else showToast("That workspace couldn’t be opened.");
+}
+
+export async function createWorkspace(ws: Workspace): Promise<void> {
+	await flushSave();
+	open(ws);
+	await writeNow(ws);
+}
+
+export function newWorkspace(name: string): Promise<void> {
+	return createWorkspace(emptyWorkspace(name.trim() || "Untitled workspace"));
+}
+
+export function openSample(): Promise<void> {
+	return createWorkspace({ ...sampleWorkspace(), id: crypto.randomUUID() });
+}
+
+export function renameWorkspace(name: string): void {
+	const trimmed = name.trim();
+	if (trimmed) commit({ ...state.ws, name: trimmed });
+}
+
+export function duplicateCurrent(): Promise<void> {
+	return createWorkspace(
+		duplicateWorkspace(state.ws, `${state.ws.name} (copy)`),
+	);
+}
+
+export async function deleteCurrent(): Promise<void> {
+	const gone = state.ws.id;
+	clearTimeout(saveTimer);
+	unsaved = undefined;
+	await dbDelete(gone).catch(() => undefined);
+	writeSetting(`expanded:${gone}`, undefined);
+	const rest = state.workspaces.filter((w) => w.id !== gone);
+	setState({ workspaces: rest, dialog: null });
+	const next =
+		rest[0] && (await loadWorkspace(rest[0].id).catch(() => undefined));
+	if (next) open(next);
+	else await createWorkspace(emptyWorkspace("My workspace"));
+}
+
+export function exportCurrent(): void {
+	const blob = new Blob([serializeWorkspace(state.ws)], {
+		type: "application/json",
+	});
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = `${state.ws.name.replace(/[^\w\- ]+/g, "").trim() || "workspace"}.json`;
+	a.click();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function importFile(file: File): Promise<void> {
+	try {
+		const ws = parseWorkspaceFile(await file.text());
+		if (state.workspaces.some((w) => w.name === ws.name))
+			ws.name = `${ws.name} (imported)`;
+		await createWorkspace(ws);
+		showToast(`Imported “${ws.name}”`);
+	} catch (e) {
+		setState({
+			dialog: {
+				kind: "message",
+				title: "Couldn’t import this file",
+				text:
+					e instanceof FileError
+						? `${e.message} Nothing was imported.`
+						: "The file couldn’t be read. Nothing was imported.",
+			},
+		});
+	}
+}
+
+/* ---------- graph actions ---------- */
 
 let focusSeq = 0;
 
@@ -91,10 +375,8 @@ export function toggleExpand(id: string): void {
 	setState((s) => {
 		const expanded = new Set(s.expanded);
 		if (expanded.has(id)) {
-			expanded.delete(id);
 			// Collapsing also collapses everything inside, so it reopens tidy.
-			for (const other of [...expanded])
-				if (isInside(s.ws, other, id)) expanded.delete(other);
+			for (const other of subtree(s.ws, id)) expanded.delete(other);
 		} else {
 			expanded.add(id);
 		}
@@ -102,19 +384,11 @@ export function toggleExpand(id: string): void {
 	});
 }
 
-function isInside(ws: Workspace, id: string, ancestorId: string): boolean {
-	let parentId = ws.nodes[id]?.parentId;
-	const seen = new Set<string>();
-	while (parentId && !seen.has(parentId)) {
-		if (parentId === ancestorId) return true;
-		seen.add(parentId);
-		parentId = ws.nodes[parentId]?.parentId;
-	}
-	return false;
-}
-
 export function select(selection: Selection): void {
-	setState((s) => ({ selection, panelOpen: selection ? true : s.panelOpen }));
+	setState((s) => ({
+		selection,
+		panelOpen: selection ? true : s.panelOpen,
+	}));
 }
 
 /** Expand only the ancestors needed to show the given links, then zoom to their ends. */
@@ -137,4 +411,81 @@ export function zoomTo(ids: string[]): void {
 
 export function togglePanel(): void {
 	setState((s) => ({ panelOpen: !s.panelOpen }));
+}
+
+export function createNode(parentId?: string): void {
+	const [next, id] = addNode(state.ws, { parentId });
+	commit(next);
+	setState((s) => {
+		const expanded = new Set(s.expanded);
+		if (parentId) expanded.add(parentId);
+		return {
+			expanded,
+			selection: { kind: "node", id },
+			panelOpen: true,
+			editFocus: id,
+			focus: { ids: [id], seq: ++focusSeq },
+		};
+	});
+}
+
+export function removeNode(id: string, confirmed = false): void {
+	const node = state.ws.nodes[id];
+	if (!node) return;
+	const count = subtree(state.ws, id).size - 1;
+	if (count > 0 && !confirmed) {
+		setState({ dialog: { kind: "deleteNode", id } });
+		return;
+	}
+	commit(deleteNode(state.ws, id));
+	setState({ selection: null, dialog: null });
+	showToast(`Deleted “${node.name || "Untitled"}”`, true);
+}
+
+export function removeLink(id: string): void {
+	if (!state.ws.links[id]) return;
+	commit(deleteLink(state.ws, id));
+	setState({ selection: null });
+	showToast("Deleted link", true);
+}
+
+export function startLinking(): void {
+	const sel = state.selection;
+	setState({
+		linking: { from: sel?.kind === "node" ? sel.id : undefined },
+	});
+}
+
+export function cancelLinking(): void {
+	setState({ linking: null });
+}
+
+/** Link `from` → `to`; says why when it can't. */
+export function link(from: string, to: string): void {
+	const result = addLink(state.ws, from, to);
+	if (typeof result === "string") {
+		showToast(
+			result === "self"
+				? "A node can’t require itself."
+				: result === "duplicate"
+					? "That link already exists."
+					: "That node no longer exists.",
+		);
+		setState({ linking: null });
+		return;
+	}
+	commit(result[0]);
+	setState({
+		linking: null,
+		selection: { kind: "links", linkIds: [result[1]] },
+		panelOpen: true,
+	});
+}
+
+/** A node was clicked while in link mode. */
+export function linkClick(id: string): void {
+	const from = state.linking?.from;
+	if (!from)
+		setState({ linking: { from: id }, selection: { kind: "node", id } });
+	else link(from, id);
 }

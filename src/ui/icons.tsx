@@ -13,6 +13,16 @@ const PATHS = {
 	unknown:
 		'<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5V14M12 17h.01"/>',
 	arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+	link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+	undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+	redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+	trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+	pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+	copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+	download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+	upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
+	ws: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17"/>',
+	child: '<path d="M6 4v10a2 2 0 0 0 2 2h10M14 12l4 4-4 4"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;

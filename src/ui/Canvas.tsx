@@ -14,12 +14,15 @@ import { layout, type Box } from "../layout/layout";
 import type { Workspace } from "../model/types";
 import {
 	getState,
+	link,
+	linkClick,
 	select,
 	setState,
 	toggleExpand,
 	useDerived,
 	useStore,
 } from "../state/store";
+import { EmptyState, LinkHint } from "./chrome";
 import { EdgeMarkers, LinkEdge, type LinkEdgeData } from "./edges";
 import { Icon } from "./icons";
 import { CardNode, GroupNode, cardSize } from "./nodes";
@@ -163,6 +166,8 @@ export function Canvas() {
 	const expanded = useStore((s) => s.expanded);
 	const selection = useStore((s) => s.selection);
 	const focus = useStore((s) => s.focus);
+	const linking = useStore((s) => s.linking !== null);
+	const [connecting, setConnecting] = useState(false);
 	const { fitView, getViewport, setViewport } = useReactFlow();
 
 	const visible = useMemo(() => visibleNodes(idx, expanded), [idx, expanded]);
@@ -295,7 +300,6 @@ export function Canvas() {
 				height: box.height,
 				style: { width: box.width, height: box.height },
 				draggable: false,
-				connectable: false,
 				selected: selection?.kind === "node" && selection.id === id,
 				className: `${hl ? "hl" : ""}${dimming && !hl && !isGroup ? " dim" : ""}`,
 				ariaLabel: node.name,
@@ -319,7 +323,9 @@ export function Canvas() {
 		}));
 
 	return (
-		<div class="canvas">
+		<div
+			class={`canvas${linking ? " linking" : ""}${connecting ? " connecting" : ""}`}
+		>
 			<EdgeMarkers />
 			<ReactFlow
 				nodes={rfNodes}
@@ -327,15 +333,25 @@ export function Canvas() {
 				nodeTypes={nodeTypes}
 				edgeTypes={edgeTypes}
 				nodesDraggable={false}
-				nodesConnectable={false}
+				nodesConnectable
+				connectionRadius={24}
+				onConnectStart={() => setConnecting(true)}
+				onConnectEnd={() => setConnecting(false)}
+				onConnect={(c) => {
+					if (c.source && c.target) link(c.source, c.target);
+				}}
 				elementsSelectable
 				minZoom={0.1}
 				maxZoom={2}
 				onlyRenderVisibleElements
 				proOptions={{ hideAttribution: true }}
-				onNodeClick={(_, n) => select({ kind: "node", id: n.id })}
+				onNodeClick={(_, n) => {
+					if (getState().linking) linkClick(n.id);
+					else select({ kind: "node", id: n.id });
+				}}
 				onNodeDoubleClick={(_, n) => {
-					if (childrenOf(idx, n.id).length) toggleExpand(n.id);
+					if (!getState().linking && childrenOf(idx, n.id).length)
+						toggleExpand(n.id);
 				}}
 				onPaneClick={() => setState({ selection: null })}
 				deleteKeyCode={null}
@@ -354,9 +370,16 @@ export function Canvas() {
 					<Summary />
 				</Panel>
 			</ReactFlow>
-			{!boxes && (
-				<p class="canvas-loading">Laying out {visible.length} nodes…</p>
+			{visible.length === 0 ? (
+				<EmptyState />
+			) : (
+				!boxes && (
+					<p class="canvas-loading">
+						Laying out {visible.length} nodes…
+					</p>
+				)
 			)}
+			<LinkHint />
 		</div>
 	);
 }

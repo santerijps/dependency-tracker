@@ -75,15 +75,11 @@ function Bar({ value }: { value: number }) {
 function Handles() {
 	return (
 		<>
-			<Handle
-				type="target"
-				position={Position.Left}
-				isConnectable={false}
-			/>
+			<Handle type="target" position={Position.Left} />
 			<Handle
 				type="source"
 				position={Position.Right}
-				isConnectable={false}
+				title="Drag to a node this one requires"
 			/>
 		</>
 	);
