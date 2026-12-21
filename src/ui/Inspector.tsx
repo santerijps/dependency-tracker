@@ -580,6 +580,18 @@ function NodeEditor({ id }: { id: string }) {
 						<Icon name="child" />
 						Add child
 					</button>
+					<button
+						type="button"
+						class="btn o"
+						onClick={() =>
+							setState({
+								dialog: { kind: "openapi", targetId: id },
+							})
+						}
+					>
+						<Icon name="api" />
+						Import OpenAPI here
+					</button>
 				</div>
 				<div class="row danger-row">
 					<button

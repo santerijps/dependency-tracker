@@ -23,6 +23,7 @@ import {
 	useStore,
 } from "../state/store";
 import { Icon } from "./icons";
+import { OpenApiDialog } from "./OpenApiDialog";
 import { Palette } from "./Palette";
 import { TypeEditor } from "./TypeEditor";
 
@@ -183,6 +184,16 @@ function WorkspaceMenu() {
 					>
 						<Icon name="upload" />
 						Import JSON as new workspace
+					</button>
+					<button
+						type="button"
+						class="mi"
+						onClick={run(() =>
+							setState({ dialog: { kind: "openapi" } }),
+						)}
+					>
+						<Icon name="api" />
+						Import OpenAPI spec…
 					</button>
 					<div class="menu-sep" />
 					<button
@@ -504,6 +515,8 @@ export function Dialogs() {
 			return <TypeEditor initial={dialog.typeId} />;
 		case "search":
 			return <Palette />;
+		case "openapi":
+			return <OpenApiDialog targetId={dialog.targetId} />;
 		case "shortcuts":
 			return (
 				<Modal

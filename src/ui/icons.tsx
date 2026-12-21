@@ -23,6 +23,8 @@ const PATHS = {
 	upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
 	ws: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17"/>',
 	child: '<path d="M6 4v10a2 2 0 0 0 2 2h10M14 12l4 4-4 4"/>',
+	api: '<path d="M8 6 3 12l5 6M16 6l5 6-5 6M13.5 4l-3 16"/>',
+	file: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/>',
 	search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
 	keyboard:
 		'<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',

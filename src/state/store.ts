@@ -44,6 +44,7 @@ export type Dialog =
 	| { kind: "message"; title: string; text: string }
 	| { kind: "types"; typeId?: string }
 	| { kind: "search" }
+	| { kind: "openapi"; targetId?: string }
 	| { kind: "shortcuts" }
 	| null;
 
@@ -445,6 +446,19 @@ export function toggleChrome(): void {
 		writeSetting("chromeHidden", !s.chromeHidden);
 		return { chromeHidden: !s.chromeHidden };
 	});
+}
+
+/** Commits a finished OpenAPI import and shows its root node. */
+export function finishImport(
+	next: Workspace,
+	rootId: string,
+	message: string,
+): void {
+	commit(next);
+	setState({ dialog: null });
+	goTo(rootId);
+	setState((s) => ({ expanded: new Set([...s.expanded, rootId]) }));
+	showToast(message, true);
 }
 
 /** Expands the node's ancestors, selects it and zooms to it. */

@@ -126,7 +126,7 @@ function TextField({ uid, prop, value, isStatus, onCommit }: FieldProps) {
 				class={`${common.class} mono`}
 				rows={5}
 				spellcheck={false}
-				placeholder='{ "type": "object" }'
+				placeholder="No schema"
 			/>
 		);
 	else if (prop.kind === "number")

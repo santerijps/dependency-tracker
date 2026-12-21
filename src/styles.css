@@ -2301,3 +2301,237 @@ table.pt {
 	background: var(--card);
 	box-shadow: var(--shadow);
 }
+
+/* ---------- OpenAPI import ---------- */
+
+.modal.imp {
+	width: min(680px, calc(100vw - 32px));
+	max-height: calc(100vh - 48px);
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.modal.imp:not([open]) {
+	display: none;
+}
+
+.mh .btn.ic {
+	margin-left: auto;
+}
+
+.tabs {
+	display: flex;
+	gap: 4px;
+	padding: 8px 16px 0;
+	border-bottom: 1px solid var(--soft);
+	flex: none;
+}
+
+.tabs button {
+	min-height: var(--target);
+	padding: 0 14px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: none;
+	color: var(--mut);
+	font: inherit;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.tabs button.on {
+	color: var(--ink);
+	border-bottom-color: var(--acc);
+}
+
+.imp-body {
+	padding: 14px 16px;
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-height: 0;
+	flex: 1;
+}
+
+.drop {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 14px;
+	border: 1.5px dashed var(--line);
+	border-radius: 10px;
+	background: var(--sunk);
+}
+
+.drop.over {
+	border-color: var(--acc);
+	background: var(--accbg);
+}
+
+.drop > .icon {
+	width: 26px;
+	height: 26px;
+	color: var(--mut);
+	flex: none;
+}
+
+.drop-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	flex: 1;
+}
+
+.drop-text .muted {
+	font-size: 13px;
+}
+
+pre.code {
+	margin: 0;
+	padding: 10px 0;
+	border-radius: 8px;
+	background: var(--sunk);
+	font: 12.5px/1.6 var(--mono);
+	overflow-x: auto;
+}
+
+pre.code span {
+	display: block;
+	padding: 0 12px;
+	white-space: pre;
+}
+
+pre.code .bad {
+	background: var(--blockbg);
+	color: var(--block);
+}
+
+.choice {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.choice legend {
+	font-weight: 600;
+	font-size: 14px;
+	margin-bottom: 6px;
+	padding: 0;
+}
+
+.choice label {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	cursor: pointer;
+}
+
+.choice label:has(input:checked) {
+	border-color: var(--acc);
+	background: var(--accbg);
+}
+
+.choice input {
+	width: 18px;
+	height: 18px;
+	margin: 1px 0 0;
+	accent-color: var(--acc);
+	flex: none;
+}
+
+.choice span {
+	display: flex;
+	flex-direction: column;
+}
+
+.choice small {
+	color: var(--mut);
+	font-size: 12.5px;
+}
+
+.imp-h {
+	margin: 4px 0 0;
+	font-size: 14px;
+}
+
+.opl {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--soft);
+	border-radius: 8px;
+}
+
+.op {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	padding: 4px 10px;
+	border-bottom: 1px solid var(--soft);
+	font-size: 13.5px;
+}
+
+.op:last-child {
+	border-bottom: 0;
+}
+
+.op-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.op code {
+	font-family: var(--mono);
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+
+.op small {
+	color: var(--mut);
+	font-size: 12px;
+}
+
+.verb {
+	flex: none;
+	width: 58px;
+	text-align: center;
+	font: 600 11.5px/22px var(--mono);
+	border-radius: 5px;
+	background: var(--sunk);
+	color: var(--ink);
+}
+
+.verb.v-get {
+	background: var(--metbg);
+	color: var(--met);
+}
+
+.verb.v-post,
+.verb.v-put,
+.verb.v-patch {
+	background: var(--accbg);
+	color: var(--acc);
+}
+
+.verb.v-delete {
+	background: var(--blockbg);
+	color: var(--block);
+}
+
+.hint-t .icon {
+	width: 13px;
+	height: 13px;
+	vertical-align: -2px;
+}
