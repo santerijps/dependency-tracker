@@ -10,7 +10,7 @@ import {
 } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { childrenOf, visibleEdges, visibleNodes } from "../model/graph";
-import { layout, type Box } from "../layout/layout";
+import { layoutLatest, type Box, type LayoutInput } from "../layout/layout";
 import type { Workspace } from "../model/types";
 import {
 	getState,
@@ -180,24 +180,57 @@ export function Canvas() {
 	// Where nodes are drawn right now, for keeping the anchor in place.
 	const current = useRef<Map<string, Box> | undefined>(undefined);
 
-	// Run the layout whenever what is drawn changes.
+	// What the layout needs, and a key that changes only when the result could.
+	// Edits that leave sizes and structure alone (typing a name, most status
+	// changes) skip the layout entirely.
+	const layoutInput = useMemo(() => {
+		const groups = new Set(
+			visible.filter(
+				(id) => expanded.has(id) && childrenOf(idx, id).length,
+			),
+		);
+		const sizes = new Map(
+			visible.map((id) => [
+				id,
+				groups.has(id)
+					? {
+							width:
+								groupHeaderWidth(ws, id) +
+								(ev.blocked.has(id) ? 80 : 0),
+							height: 0,
+						}
+					: cardSize(ws, id),
+			]),
+		);
+		const input: LayoutInput = {
+			nodes: visible,
+			parentOf: (id) => ws.nodes[id]?.parentId,
+			expanded: groups,
+			cardSize: (id) => sizes.get(id) ?? cardSize(ws, id),
+			groupWidth: (id) => sizes.get(id)?.width ?? 0,
+			edges,
+		};
+		const key = [
+			visible
+				.map((id) => {
+					const size = sizes.get(id)!;
+					return `${id}<${ws.nodes[id]?.parentId ?? ""}${groups.has(id) ? "+" : ""}${Math.ceil(size.width)}x${size.height}`;
+				})
+				.join(" "),
+			edges.map((e) => e.id).join(" "),
+		].join("|");
+		return { input, key };
+	}, [ws, idx, ev, visible, edges, expanded]);
+	const inputRef = useRef(layoutInput.input);
+	inputRef.current = layoutInput.input;
+
+	// Run the layout whenever what is drawn changes size or shape.
 	const [target, setTarget] = useState<Map<string, Box>>();
 	useEffect(() => {
 		let cancelled = false;
-		layout({
-			nodes: visible,
-			parentOf: (id) => ws.nodes[id]?.parentId,
-			expanded: new Set(
-				visible.filter(
-					(id) => expanded.has(id) && childrenOf(idx, id).length,
-				),
-			),
-			cardSize: (id) => cardSize(ws, id),
-			groupWidth: (id) =>
-				groupHeaderWidth(ws, id) + (ev.blocked.has(id) ? 80 : 0),
-			edges,
-		}).then((boxes) => {
-			if (cancelled) return;
+		layoutLatest(inputRef.current).then((boxes) => {
+			if (cancelled || !boxes) return;
+			const { ws } = getState();
 			// Shift the view so the node that was expanded or collapsed stays put.
 			const { anchor } = getState();
 			const before =
@@ -222,7 +255,7 @@ export function Canvas() {
 		return () => {
 			cancelled = true;
 		};
-	}, [ws, idx, ev, visible, edges, expanded, getViewport, setViewport]);
+	}, [layoutInput.key, getViewport, setViewport]);
 
 	// After a layout settles: fit the first time, then honour zoom requests.
 	const fitted = useRef(false);
@@ -281,8 +314,13 @@ export function Canvas() {
 	}
 	const dimming = highlightedEdges.size > 0;
 
+	// Hand React Flow the same object for a node or edge that has not changed,
+	// so it keeps its measurements instead of re-mounting every node to measure.
+	const nodeCache = useRef(new Map<string, Node>());
+	const edgeCache = useRef(new Map<string, Edge<LinkEdgeData>>());
 	const rfNodes: Node[] = [];
 	if (boxes) {
+		const nextCache = new Map<string, Node>();
 		for (const id of visible) {
 			const box = boxes.get(id);
 			const node = ws.nodes[id];
@@ -293,37 +331,73 @@ export function Canvas() {
 					? node.parentId
 					: undefined;
 			const hl = highlightedNodes.has(id);
-			rfNodes.push({
-				id,
-				type: isGroup ? "group" : "card",
-				position: { x: box.x, y: box.y },
-				parentId,
-				data: {},
-				width: box.width,
-				height: box.height,
-				style: { width: box.width, height: box.height },
-				draggable: false,
-				selected: selection?.kind === "node" && selection.id === id,
-				className: `${hl ? "hl" : ""}${dimming && !hl && !isGroup ? " dim" : ""}`,
-				ariaLabel: node.name,
-			});
+			const type = isGroup ? "group" : "card";
+			const selected = selection?.kind === "node" && selection.id === id;
+			const className = `${hl ? "hl" : ""}${dimming && !hl && !isGroup ? " dim" : ""}`;
+			const prev = nodeCache.current.get(id);
+			const same =
+				prev &&
+				prev.type === type &&
+				prev.position.x === box.x &&
+				prev.position.y === box.y &&
+				prev.parentId === parentId &&
+				prev.width === box.width &&
+				prev.height === box.height &&
+				prev.selected === selected &&
+				prev.className === className &&
+				prev.ariaLabel === node.name;
+			const rfNode: Node = same
+				? prev
+				: {
+						id,
+						type,
+						position: { x: box.x, y: box.y },
+						parentId,
+						data: {},
+						width: box.width,
+						height: box.height,
+						// The size is known from the layout; saying so keeps React Flow
+						// from re-measuring (and so mounting) every node on each change.
+						measured: { width: box.width, height: box.height },
+						style: { width: box.width, height: box.height },
+						draggable: false,
+						selected,
+						className,
+						ariaLabel: node.name,
+					};
+			nextCache.set(id, rfNode);
+			rfNodes.push(rfNode);
 		}
+		nodeCache.current = nextCache;
 	}
-	const rfEdges: Edge<LinkEdgeData>[] = edges
-		.filter((e) => boxes?.has(e.from) && boxes.has(e.to))
-		.map((e) => ({
-			id: e.id,
-			source: e.from,
-			target: e.to,
-			type: "link",
-			selectable: false,
-			zIndex: 5,
-			data: {
-				edge: e,
-				highlighted: highlightedEdges.has(e.id),
-				dimmed: dimming && !highlightedEdges.has(e.id),
-			},
-		}));
+	const nextEdgeCache = new Map<string, Edge<LinkEdgeData>>();
+	const rfEdges: Edge<LinkEdgeData>[] = [];
+	for (const e of edges) {
+		if (!boxes?.has(e.from) || !boxes.has(e.to)) continue;
+		const highlighted = highlightedEdges.has(e.id);
+		const dimmed = dimming && !highlighted;
+		const prev = edgeCache.current.get(e.id)?.data;
+		const same =
+			prev &&
+			prev.highlighted === highlighted &&
+			prev.dimmed === dimmed &&
+			prev.edge.rolledUp === e.rolledUp &&
+			prev.edge.linkIds.join() === e.linkIds.join();
+		const rfEdge: Edge<LinkEdgeData> = same
+			? edgeCache.current.get(e.id)!
+			: {
+					id: e.id,
+					source: e.from,
+					target: e.to,
+					type: "link",
+					selectable: false,
+					zIndex: 5,
+					data: { edge: e, highlighted, dimmed },
+				};
+		nextEdgeCache.set(e.id, rfEdge);
+		rfEdges.push(rfEdge);
+	}
+	edgeCache.current = nextEdgeCache;
 
 	return (
 		<div
