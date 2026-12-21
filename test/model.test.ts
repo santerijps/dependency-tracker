@@ -142,6 +142,82 @@ describe("status", () => {
 		expect(evaluate(local, idx).links.get("x")).toBe("unknown");
 	});
 
+	/** The sample with some node values changed. */
+	const withValues = (
+		values: Record<string, Record<string, string>>,
+	): Workspace => {
+		const nodes = { ...ws.nodes };
+		for (const [id, v] of Object.entries(values))
+			nodes[id] = {
+				...nodes[id]!,
+				values: { ...nodes[id]!.values, ...v },
+			};
+		return { ...ws, nodes };
+	};
+
+	test("a parent marked done with unfinished children counts as partly done", () => {
+		const local = withValues({
+			checkout: { "feature-status": "done" },
+			guest: { "story-status": "done" },
+		});
+		local.links = {
+			...ws.links,
+			x: { id: "x", from: "mobile", to: "checkout", needs: "" },
+		};
+		const e = evaluate(local, idx);
+		expect(e.unfinished.get("checkout")).toEqual(["pay-card"]);
+		expect(e.links.get("x")).toBe("warning");
+		// Its doability comes from its children again: Pay with card is blocked.
+		expect(e.doability.get("checkout")).toBe(50);
+	});
+
+	test("unfinished work counts at every level", () => {
+		// Web shop and both its features are marked done, but their stories are not.
+		const local = withValues({
+			web: { "app-status": "done" },
+			checkout: { "feature-status": "done" },
+			search: { "feature-status": "done" },
+		});
+		const e = evaluate(local, idx);
+		expect(e.unfinished.get("checkout")).toEqual(["pay-card", "guest"]);
+		expect(e.unfinished.get("web")).toEqual(["checkout", "search"]);
+	});
+
+	test("a parent is done once all its children are", () => {
+		const local = withValues({
+			checkout: { "feature-status": "done" },
+			"pay-card": { "story-status": "done" },
+			guest: { "story-status": "done" },
+		});
+		local.links = {
+			x: { id: "x", from: "mobile", to: "checkout", needs: "" },
+		};
+		const e = evaluate(local, idx);
+		expect(e.unfinished.has("checkout")).toBe(false);
+		expect(e.links.get("x")).toBe("met");
+		expect(e.doability.get("checkout")).toBe(100);
+	});
+
+	test("children with no status don't hold a done parent back", () => {
+		const local = withValues({ payments: { "service-status": "done" } });
+		expect(evaluate(local, idx).unfinished.has("payments")).toBe(false);
+	});
+
+	test("completion: status for leaves, the mean of children for parents", () => {
+		const local = withValues({
+			guest: { "story-status": "done" },
+			"search-box": { "story-status": "doing" },
+		});
+		const e = evaluate(local, idx);
+		expect(e.completion.get("guest")).toBe(100);
+		expect(e.completion.get("pay-card")).toBe(0);
+		expect(e.completion.get("checkout")).toBe(50);
+		// Children with no status don't count: Payments API uses its own status.
+		expect(e.completion.get("payments")).toBe(0);
+		// A node with no status and nothing inside has no completion.
+		expect(e.completion.has("mobile")).toBe(false);
+	});
+
 	test("cycles are detected and blocked", () => {
 		const local: Workspace = {
 			...ws,

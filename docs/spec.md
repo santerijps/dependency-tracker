@@ -66,13 +66,22 @@ and one click on any link shows the exact chain of dependencies behind it.
     1. If the link has rules, the first matching rule decides; otherwise its fallback.
     2. Otherwise the target's status: `done` → met, `partial` → warning, `not done` → blocked.
     3. If the target has no status but has children: met when all its children are met.
+       3a. A node can't be done while any of its children is not done (partly done or not done,
+       their own children counted the same way). If its status says done anyway, it counts as
+       partly done. Children with no status and no children don't hold it back. The status
+       form greys out done options while children are unfinished.
     4. A base node with no status and no children → **unknown** (shown as a warning, not blocking).
 - A node is **blocked** if any of its own `requires` links is blocked.
 - **Doability:**
-    - Done node: 100%.
+    - Done node (with all its children done): 100%.
     - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
     - Leaf: 0% if blocked, else 100%.
     - Otherwise: the mean of its children's doability, each child weighted equally.
+- **Completion** (how far the work has got, shown as a "Done" bar beside "Doable"):
+    - Leaf: from its status meaning: done 100%, partly done 50%, not done 0%.
+    - Parent: the mean of its children's completion, each child weighted equally; children with
+      nothing to measure (no status anywhere below them) are left out.
+    - A node with nothing to measure shows no Done bar.
 - `requires` cycles are detected and flagged; links in a cycle evaluate to blocked.
 
 ### Condition builder (per link)

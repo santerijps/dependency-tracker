@@ -34,6 +34,8 @@ interface FieldProps {
 	prop: PropertyDef;
 	value: PropertyValue | undefined;
 	isStatus: boolean;
+	/** For the status property: options that can't be chosen now, and why. */
+	statusLimits?: { disabled: string[]; note?: string };
 	onCommit: (value: PropertyValue | undefined) => void;
 }
 
@@ -171,7 +173,14 @@ function TextField({ uid, prop, value, isStatus, onCommit }: FieldProps) {
 	);
 }
 
-function EnumField({ uid, prop, value, isStatus, onCommit }: FieldProps) {
+function EnumField({
+	uid,
+	prop,
+	value,
+	isStatus,
+	statusLimits,
+	onCommit,
+}: FieldProps) {
 	const options = prop.options ?? [];
 	const current = options.find((o) => o.id === value);
 	const problem = validate(prop, value);
@@ -184,7 +193,11 @@ function EnumField({ uid, prop, value, isStatus, onCommit }: FieldProps) {
 				class={`input${problem ? " bad" : ""}`}
 				value={typeof value === "string" ? value : ""}
 				aria-invalid={problem ? true : undefined}
-				aria-describedby={problem ? errId : undefined}
+				aria-describedby={
+					[problem && errId, statusLimits?.note && `${uid}-note`]
+						.filter(Boolean)
+						.join(" ") || undefined
+				}
 				onChange={(e) => onCommit(e.currentTarget.value || undefined)}
 			>
 				{(!prop.required || isEmpty(value)) && (
@@ -194,15 +207,29 @@ function EnumField({ uid, prop, value, isStatus, onCommit }: FieldProps) {
 					<option value={String(value)}>(removed option)</option>
 				)}
 				{options.map((o) => (
-					<option key={o.id} value={o.id}>
+					<option
+						key={o.id}
+						value={o.id}
+						disabled={
+							o.id !== value &&
+							statusLimits?.disabled.includes(o.id)
+						}
+					>
 						{o.label || "Untitled option"}
 					</option>
 				))}
 			</select>
-			{isStatus && current?.meaning && (
-				<span class="hint-t">
-					Counts as {MEANING_LABEL[current.meaning].toLowerCase()}
+			{statusLimits?.note ? (
+				<span class="hint-t warn-t" id={`${uid}-note`}>
+					{statusLimits.note}
 				</span>
+			) : (
+				isStatus &&
+				current?.meaning && (
+					<span class="hint-t">
+						Counts as {MEANING_LABEL[current.meaning].toLowerCase()}
+					</span>
+				)
 			)}
 			<ErrorText id={errId} text={problem} />
 		</div>

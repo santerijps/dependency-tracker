@@ -3,6 +3,8 @@ const PATHS = {
 	plus: '<path d="M12 5v14M5 12h14"/>',
 	minus: '<path d="M5 12h14"/>',
 	fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+	collapse:
+		'<path d="m7 3 5 5 5-5"/><path d="m7 21 5-5 5 5"/><path d="M4 12h16"/>',
 	panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/>',
 	down: '<path d="m6 9 6 6 6-6"/>',
 	right: '<path d="m9 6 6 6-6 6"/>',

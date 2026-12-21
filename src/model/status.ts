@@ -19,7 +19,26 @@ export interface Evaluation {
 	cyclic: Set<string>;
 	/** Links decided by their rules: index of the matching rule, -1 for the fallback. */
 	ruleHit: Map<string, number>;
+	/**
+	 * Nodes whose status says done but which have children that are not done,
+	 * with those children. Such a node counts as partly done.
+	 */
+	unfinished: Map<string, string[]>;
+	/** How finished each node is: met (done), warning (partly), blocked (not done), unknown (no status). */
+	progress: Map<string, LinkState>;
+	/**
+	 * 0 to 100: how complete a node is. A node with a status and no measured
+	 * children: done 100, partly done 50, not done 0. A parent: the mean of its
+	 * measured children. Nodes with nothing to measure are left out.
+	 */
+	completion: Map<string, number>;
 }
+
+const MEANING_COMPLETE: Record<StatusMeaning, number> = {
+	done: 100,
+	partial: 50,
+	notDone: 0,
+};
 
 const SEVERITY: Record<LinkState, number> = {
 	met: 0,
@@ -134,21 +153,38 @@ export function cyclicLinks(ws: Workspace): Set<string> {
 export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	const cyclic = cyclicLinks(ws);
 
-	// How well a node satisfies whatever requires it.
+	// How well a node satisfies whatever requires it. A node can only be done
+	// when its children are: one marked done with unfinished children counts as
+	// partly done. Children with no status at all don't hold it back.
 	const satisfaction = new Map<string, LinkState>();
+	const unfinished = new Map<string, string[]>();
 	const satisfies = (id: string): LinkState => {
 		const cached = satisfaction.get(id);
 		if (cached) return cached;
 		satisfaction.set(id, "unknown"); // guards against malformed parent loops
 		const node = ws.nodes[id];
+		const kids = childrenOf(idx, id);
+		const kidStates = kids.map(satisfies);
 		let state: LinkState = "unknown";
 		const meaning = node && statusMeaning(ws, node);
-		if (meaning) state = MEANING_STATE[meaning];
-		else if (childrenOf(idx, id).length)
-			state = worst(childrenOf(idx, id).map(satisfies));
+		if (meaning) {
+			state = MEANING_STATE[meaning];
+			if (meaning === "done") {
+				const open = kids.filter(
+					(_, i) =>
+						kidStates[i] === "warning" ||
+						kidStates[i] === "blocked",
+				);
+				if (open.length) {
+					unfinished.set(id, open);
+					state = "warning";
+				}
+			}
+		} else if (kids.length) state = worst(kidStates);
 		satisfaction.set(id, state);
 		return state;
 	};
+	for (const id of Object.keys(ws.nodes)) satisfies(id);
 
 	const links = new Map<string, LinkState>();
 	const blocked = new Set<string>();
@@ -173,7 +209,8 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		const node = ws.nodes[id];
 		const kids = childrenOf(idx, id);
 		let value = 100;
-		if (node && statusMeaning(ws, node) === "done") value = 100;
+		if (node && statusMeaning(ws, node) === "done" && !unfinished.has(id))
+			value = 100;
 		else if (blocked.has(id)) value = 0;
 		else if (kids.length)
 			value =
@@ -183,5 +220,32 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	};
 	for (const id of Object.keys(ws.nodes)) doable(id);
 
-	return { links, blocked, doability, cyclic, ruleHit };
+	const completion = new Map<string, number>();
+	const measured = new Set<string>(); // also guards against malformed parent loops
+	const complete = (id: string): number | undefined => {
+		if (measured.has(id)) return completion.get(id);
+		measured.add(id);
+		const values = childrenOf(idx, id)
+			.map(complete)
+			.filter((v) => v !== undefined);
+		const node = ws.nodes[id];
+		const meaning = node && statusMeaning(ws, node);
+		const value = values.length
+			? values.reduce((a, b) => a + b, 0) / values.length
+			: meaning && MEANING_COMPLETE[meaning];
+		if (value !== undefined) completion.set(id, value);
+		return value;
+	};
+	for (const id of Object.keys(ws.nodes)) complete(id);
+
+	return {
+		completion,
+		links,
+		blocked,
+		doability,
+		cyclic,
+		ruleHit,
+		unfinished,
+		progress: satisfaction,
+	};
 }

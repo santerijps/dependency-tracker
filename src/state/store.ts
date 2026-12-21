@@ -15,6 +15,7 @@ import {
 } from "../model/file";
 import {
 	ancestors,
+	childrenOf,
 	indexGraph,
 	revealLinks,
 	type GraphIndex,
@@ -59,7 +60,8 @@ export interface Peek {
 
 export interface Toast {
 	message: string;
-	undo: boolean;
+	/** true: Undo undoes the last edit; a function: Undo runs it instead. */
+	undo: boolean | (() => void);
 	seq: number;
 }
 
@@ -258,7 +260,10 @@ export function redo(): void {
 
 let toastSeq = 0;
 
-export function showToast(message: string, undoable = false): void {
+export function showToast(
+	message: string,
+	undoable: boolean | (() => void) = false,
+): void {
 	const seq = ++toastSeq;
 	setState({ toast: { message, undo: undoable, seq } });
 	setTimeout(() => {
@@ -408,6 +413,54 @@ export function toggleExpand(id: string): void {
 	});
 }
 
+/** Expanded nodes that are drawn as open groups: they have children. */
+export function openGroups(s: AppState): string[] {
+	const { idx } = derive(s.ws);
+	return [...s.expanded].filter((id) => childrenOf(idx, id).length > 0);
+}
+
+/** The top-level node above `id`, or `id` itself. */
+function rootOf(ws: Workspace, id: string): string {
+	return ancestors(ws, id)[0] ?? id;
+}
+
+/**
+ * Collapse every open node. The view stays put around the selection's top-level
+ * node (else the first one that was open), and the message's Undo reopens
+ * exactly what was open.
+ */
+export function collapseAll(): void {
+	const open = openGroups(state);
+	if (!open.length) return;
+	const before = state.expanded;
+	const sel = state.selection;
+	const selId =
+		sel?.kind === "node"
+			? sel.id
+			: sel?.kind === "links"
+				? state.ws.links[sel.linkIds[0] ?? ""]?.from
+				: undefined;
+	const anchor =
+		selId && state.ws.nodes[selId]
+			? rootOf(state.ws, selId)
+			: rootOf(state.ws, open[0]!);
+	setState({ expanded: new Set(), anchor });
+	const wsId = state.ws.id;
+	showToast(
+		`Collapsed ${open.length} ${open.length === 1 ? "node" : "nodes"}`,
+		() => {
+			if (state.ws.id !== wsId) return;
+			setState({
+				expanded: new Set(
+					[...before].filter((id) => state.ws.nodes[id]),
+				),
+				anchor,
+				toast: null,
+			});
+		},
+	);
+}
+
 export function select(selection: Selection): void {
 	setState((s) => ({
 		selection,
@@ -475,6 +528,14 @@ export function goTo(id: string): void {
 			focus: { ids: [id], seq: ++focusSeq },
 		};
 	});
+}
+
+/** Whether something selected still exists, so the side panel has something to show. */
+export function hasSelection(s: AppState): boolean {
+	const sel = s.selection;
+	if (!sel) return false;
+	if (sel.kind === "node") return sel.id in s.ws.nodes;
+	return sel.linkIds.some((id) => id in s.ws.links);
 }
 
 export function togglePanel(): void {

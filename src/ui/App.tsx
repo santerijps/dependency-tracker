@@ -3,6 +3,7 @@ import { useEffect } from "preact/hooks";
 import { childrenOf } from "../model/graph";
 import {
 	cancelLinking,
+	collapseAll,
 	createNode,
 	derive,
 	getState,
@@ -15,6 +16,7 @@ import {
 	startLinking,
 	toggleChrome,
 	toggleExpand,
+	hasSelection,
 	togglePanel,
 	undo,
 	useStore,
@@ -120,6 +122,7 @@ function useShortcuts() {
 			else if (e.key === "?") setState({ dialog: { kind: "shortcuts" } });
 			else if (e.key === "\\") togglePanel();
 			else if (key === "f") toggleChrome();
+			else if (key === "c") collapseAll();
 			else if (key === "t") openTypes();
 			else if (key === "n") createNode();
 			else if (key === "l") (s.linking ? cancelLinking : startLinking)();
@@ -146,7 +149,8 @@ function useShortcuts() {
 
 export function App() {
 	const ready = useStore((s) => s.ready);
-	const panelOpen = useStore((s) => s.panelOpen);
+	// The panel only ever shows the selection; with nothing selected it closes.
+	const panelShown = useStore((s) => s.panelOpen && hasSelection(s));
 	const chromeHidden = useStore((s) => s.chromeHidden);
 	useShortcuts();
 	if (!ready) return <p class="boot">Opening your workspace…</p>;
@@ -157,7 +161,7 @@ export function App() {
 				<StorageBanner />
 				<main class="body">
 					<Canvas />
-					{panelOpen && <Inspector />}
+					{panelShown && <Inspector />}
 				</main>
 				<Peek />
 				<ToastBar />

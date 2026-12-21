@@ -83,3 +83,8 @@ export function formatValue(
 export function pct(n: number): string {
 	return `${Math.round(n)}%`;
 }
+
+/** "1 child" / "3 children". */
+export function children(n: number): string {
+	return n === 1 ? "1 child" : `${n} children`;
+}

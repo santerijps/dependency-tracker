@@ -5,13 +5,14 @@ import { statusOption } from "../model/status";
 import type { GraphNode, NodeType, Workspace } from "../model/types";
 import { nodeIssues } from "../model/schema";
 import {
+	derive,
 	getState,
 	showPeek,
 	toggleExpand,
 	useDerived,
 	useStore,
 } from "../state/store";
-import { formatValue, meaningClass, pct } from "./format";
+import { children, formatValue, meaningClass, pct } from "./format";
 import { Icon } from "./icons";
 
 export const CARD_WIDTH = 248;
@@ -46,10 +47,12 @@ export function cardSize(
 	if (!node) return { width: CARD_WIDTH, height: 96 };
 	const lines = descLines(node.description);
 	const { rows } = cardProps(ws, node);
+	const meters = derive(ws).ev.completion.has(id) ? 2 : 1;
 	return {
 		width: CARD_WIDTH,
 		height:
 			96 +
+			(meters - 1) * 24 +
 			(lines ? 4 + lines * 17 : 0) +
 			(rows.length ? 4 + rows.length * 18 : 0),
 	};
@@ -67,21 +70,31 @@ function textWidth(text: string, font: string): number {
 }
 
 /** Width an expanded node's header needs, matching .group-head's CSS. */
-export function groupHeaderWidth(ws: Workspace, id: string): number {
+export function groupHeaderWidth(
+	ws: Workspace,
+	id: string,
+	open?: number,
+): number {
 	const node = ws.nodes[id];
 	if (!node) return 0;
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const option = statusOption(ws, node);
 	const sans = '"Geist", system-ui, sans-serif';
-	let w = 20 + 28 + 40 + 24; // padding, collapse button, percentage, info
+	let w = 20 + 28 + 88 + 24; // padding, collapse button, "75% doable", info
 	let items = 4;
+	if (derive(ws).ev.completion.has(id)) {
+		w += 76; // "40% done"
+		items++;
+	}
 	w += textWidth(node.name || "Untitled", `600 14.5px ${sans}`);
 	if (type) {
 		w += textWidth(type.name, '500 12px "Geist Mono", monospace') + 14;
 		items++;
 	}
 	if (option) {
-		w += textWidth(option.label, `500 12.5px ${sans}`) + 34;
+		w +=
+			textWidth(option.label + openSuffix(open), `500 12.5px ${sans}`) +
+			34;
 		items++;
 	}
 	if (Object.keys(nodeIssues(ws, node)).length) {
@@ -91,26 +104,74 @@ export function groupHeaderWidth(ws: Workspace, id: string): number {
 	return w + items * 8 + 4;
 }
 
-function StatusPill({ ws, node }: { ws: Workspace; node: GraphNode }) {
+/** Shown after the status when a node marked done still has unfinished children. */
+export function openSuffix(open: number | undefined): string {
+	return open ? ` · ${open} open` : "";
+}
+
+export function StatusPill({
+	ws,
+	node,
+	open,
+}: {
+	ws: Workspace;
+	node: GraphNode;
+	/** Unfinished children of a node marked done: it counts as partly done. */
+	open?: string[];
+}) {
 	const option = statusOption(ws, node);
 	if (!option) return null;
-	const cls = meaningClass(option.meaning);
+	const cls = open?.length ? "warn" : meaningClass(option.meaning);
 	return (
-		<span class={`pill ${cls}`}>
+		<span
+			class={`pill ${cls}`}
+			title={
+				open?.length
+					? `Marked ${option.label}, but ${children(open.length)} ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as partly done`
+					: undefined
+			}
+		>
 			{cls === "met" && <Icon name="ok" />}
 			{cls === "warn" && <Icon name="warn" />}
 			{option.label}
+			{openSuffix(open?.length)}
 		</span>
 	);
 }
 
-function Bar({ value }: { value: number }) {
+function Bar({ value, done }: { value: number; done?: boolean }) {
 	return (
 		<span
-			class={`bar ${value < 34 ? "lo" : value < 67 ? "mid" : ""}`}
+			class={`bar ${done ? "done" : value < 34 ? "lo" : value < 67 ? "mid" : ""}`}
 			aria-hidden="true"
 		>
 			<i style={{ width: `${value}%` }} />
+		</span>
+	);
+}
+
+const PCT_TITLE = {
+	done: (v: number) =>
+		`${pct(v)} done: how complete this is, from its status or its children’s.`,
+	doable: (v: number) =>
+		`${pct(v)} doable: the share of this work that nothing blocks right now. It isn’t how complete it is.`,
+};
+
+/** A percentage, optionally followed by what it measures ("40% done"). */
+function Pct({
+	value,
+	what,
+	word,
+}: {
+	value: number;
+	what: "done" | "doable";
+	/** Write the measure after the number, where there is no row label. */
+	word?: boolean;
+}) {
+	return (
+		<span class="pct" title={PCT_TITLE[what](value)}>
+			{pct(value)}
+			{word && <small> {what}</small>}
 		</span>
 	);
 }
@@ -215,6 +276,7 @@ export function CardNode({ id }: NodeProps) {
 	const kids = childrenOf(idx, id).length;
 	const blocked = ev.blocked.has(id);
 	const doable = ev.doability.get(id) ?? 100;
+	const done = ev.completion.get(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
 		<div class={`card${blocked ? " blk" : ""}`} {...peekHandlers(id)}>
@@ -222,7 +284,7 @@ export function CardNode({ id }: NodeProps) {
 			<div class="card-head">
 				{type && <span class="chip">{type.name}</span>}
 				<span class="grow" />
-				<StatusPill ws={ws} node={node} />
+				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
 				<BadTag count={bad} />
 				<PeekButton id={id} name={node.name} />
 			</div>
@@ -246,20 +308,27 @@ export function CardNode({ id }: NodeProps) {
 				</dl>
 			)}
 			<div class="card-foot">
-				{blocked && (
-					<span class="blk-tag">
+				{done !== undefined && (
+					<>
+						<span class="meter-l">Done</span>
+						<Bar value={done} done />
+						<Pct value={done} what="done" />
+					</>
+				)}
+				{blocked ? (
+					<span class="blk-tag meter-l">
 						<Icon name="blocked" />
 						Blocked
 					</span>
+				) : (
+					<span class="meter-l">Doable</span>
 				)}
 				<Bar value={doable} />
-				<span class="pct" aria-label={`${pct(doable)} doable`}>
-					{pct(doable)}
-				</span>
+				<Pct value={doable} what="doable" />
 				{kids > 0 && (
 					<button
 						type="button"
-						class="exp nodrag"
+						class={`exp nodrag${done !== undefined ? " two" : ""}`}
 						aria-label={`Expand ${node.name}, ${kids} children`}
 						aria-expanded="false"
 						onClick={(e) => {
@@ -282,6 +351,7 @@ export function GroupNode({ id }: NodeProps) {
 	if (!node) return null;
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const doable = ev.doability.get(id) ?? 100;
+	const done = ev.completion.get(id);
 	const blocked = ev.blocked.has(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
@@ -302,7 +372,7 @@ export function GroupNode({ id }: NodeProps) {
 				</button>
 				{type && <span class="chip">{type.name}</span>}
 				<b>{node.name || "Untitled"}</b>
-				<StatusPill ws={ws} node={node} />
+				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
 				<BadTag count={bad} />
 				{blocked && (
 					<span class="blk-tag">
@@ -310,7 +380,8 @@ export function GroupNode({ id }: NodeProps) {
 						Blocked
 					</span>
 				)}
-				<span class="pct">{pct(doable)}</span>
+				{done !== undefined && <Pct value={done} what="done" word />}
+				<Pct value={doable} what="doable" word />
 				<PeekButton id={id} name={node.name} />
 			</div>
 		</div>

@@ -13,8 +13,10 @@ import { childrenOf, visibleEdges, visibleNodes } from "../model/graph";
 import { layoutLatest, type Box, type LayoutInput } from "../layout/layout";
 import type { Workspace } from "../model/types";
 import {
+	collapseAll,
 	getState,
 	link,
+	openGroups,
 	linkClick,
 	select,
 	setState,
@@ -107,6 +109,7 @@ function absolute(ws: Workspace, boxes: Map<string, Box>, id: string) {
 function ZoomControls() {
 	const { zoomIn, zoomOut, fitView } = useReactFlow();
 	const { zoom } = useViewport();
+	const anyOpen = useStore((s) => openGroups(s).length > 0);
 	return (
 		<div class="zoom">
 			<button
@@ -133,6 +136,16 @@ function ZoomControls() {
 				onClick={() => fitView({ padding: 0.15, duration: 200 })}
 			>
 				<Icon name="fit" />
+			</button>
+			<button
+				type="button"
+				class="btn ic sep"
+				aria-label="Collapse all"
+				title={anyOpen ? "Collapse all (C)" : "Nothing is expanded"}
+				disabled={!anyOpen}
+				onClick={collapseAll}
+			>
+				<Icon name="collapse" />
 			</button>
 		</div>
 	);
@@ -195,8 +208,11 @@ export function Canvas() {
 				groups.has(id)
 					? {
 							width:
-								groupHeaderWidth(ws, id) +
-								(ev.blocked.has(id) ? 80 : 0),
+								groupHeaderWidth(
+									ws,
+									id,
+									ev.unfinished.get(id)?.length,
+								) + (ev.blocked.has(id) ? 80 : 0),
 							height: 0,
 						}
 					: cardSize(ws, id),
