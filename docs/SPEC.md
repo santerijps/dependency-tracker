@@ -1,4 +1,4 @@
-# Dependency Tracker — Product & Technical Spec (draft v0.3)
+# Dependency Tracker — Product & Technical Spec (draft v0.4)
 
 > A living, developer-owned model of **what my app needs from the ecosystem**, and a calculator
 > that answers **what can be built now, what can ship now, and what exactly we are waiting on**.
@@ -561,18 +561,56 @@ re-typing or deleting its nodes.
 
 ## 10. Technical proposal
 
+### 10.1 Toolchain: Bun 1.5 for everything
+
+| Task | Command | Notes |
+|---|---|---|
+| Install | `bun install` | Version pinned with `"packageManager": "bun@1.5.0"` |
+| Type check | `bun check` | Uses `tsconfig.json`; same errors as `tsc`; `-i` for incremental |
+| Lint | `bun lint` (`--fix`, `--type-aware` in CI) | Configured in `bunfig.toml` `[lint]` |
+| Format | `bun fmt` (`--check` in CI) | Configured in `bunfig.toml` `[fmt]`; also formats CSS, HTML, JSON, Markdown |
+| Test | `bun test` | Engine unit and property tests; UI component tests with happy-dom |
+| Dev server | `bun ./src/index.html` | Bun's HTML dev server with hot reload |
+| Bundle | `bun run build.ts` (`Bun.build`, HTML entry) | Minified static output in `dist/`; the UI runtime is chosen at build time (§10.2) |
+
+No Vite, ESLint, Prettier, Biome, Vitest or tsc.
+
+### 10.2 UI runtime: Preact, with React as a build-time fallback
+
+- All UI code is written against the **React API** (`import { useState } from "react"`), with
+  `@types/react` for types. It never imports `preact` directly.
+- **Default build (Preact):** a `Bun.build` plugin resolves every `react`, `react-dom`,
+  `react-dom/client` and `react/jsx-runtime` import, including those inside `node_modules`, to
+  `preact/compat`. An unknown `react/*` import fails the build instead of silently pulling in React.
+- **Fallback build (React):** `UI_RUNTIME=react bun run build.ts` (and the same for dev) skips the
+  plugin and uses real React. It's used if a library misbehaves under compat, and CI runs the
+  end-to-end smoke tests against **both** builds so the fallback stays working.
+
+**Prototype result (2026-12-21, Bun 1.5.0, Preact 11.3, React 19.3, @xyflow/react 13.1,
+cmdk 1.1, zustand 5.1).** A graph with custom nodes, edges, node click, node drag, and a
+command palette with filtering and selection worked identically in both builds in Chromium, with no
+console errors. Bundle size: Preact **332 KB** (118 KB gzip) vs React **523 KB** (177 KB gzip).
+
+### 10.3 Libraries
+
 | Concern | Choice | Why |
 |---|---|---|
-| App | TypeScript + React + Vite, static SPA | Can be hosted anywhere or run locally |
-| Graph | React Flow (xyflow) + ELK layout | Custom nodes and edges, handles for linking, layered layout |
-| Storage | Dexie (IndexedDB) | Indexes for fast lookups; size fine for thousands of nodes |
-| Search | cmdk + an in-memory fuzzy index (e.g. MiniSearch) | Instant results at this scale |
-| Validation | zod | Shared schemas for storage, import and forms |
-| OpenAPI | `@apidevtools/swagger-parser` (dereference) + `yaml` | Handles $refs and Swagger 2 |
-| Engine | Pure TS module, in-memory, recomputed on change | At this size a full recompute is well under ~10 ms; easy to unit-test |
+| Graph | `@xyflow/react` (React Flow) | Custom nodes and edges, handles for linking; verified on Preact |
+| Layout | `elkjs` in a web worker | Layered layout and nested groups (expanding a system in place) |
+| App state | `zustand` | Whole workspace in memory, written through to storage |
+| Storage | `dexie` (IndexedDB) behind a `Repository` interface | Indexed tables, easy to replace later |
+| Schemas | `zod` | One set of definitions for storage, import validation and forms |
+| Command palette | `cmdk` + `minisearch` | Fuzzy, field-weighted search; cmdk verified on Preact |
+| UI primitives | Radix primitives + Tailwind (shadcn-style, code we own) | To verify on Preact when M1 starts. cmdk already uses Radix and worked. Fallback: Ark UI or hand-built components |
+| Forms | `react-hook-form` + zod | Custom fields mean forms are generated at runtime |
+| Markdown | `marked` to display; textarea or CodeMirror to edit | Lightweight |
+| OpenAPI | `@scalar/openapi-parser` | Works in the browser, resolves `$ref`s, upgrades Swagger 2 |
+| JSON paths | `jsonpath-plus` | Field values from sample responses |
+| IDs | `ulid` | Sortable by creation time, so exports stay stable |
+| Tests | `bun:test` + `fast-check`; Playwright for end-to-end | Property tests for engine invariants |
 
 The engine is the core and must be **pure and fully unit-tested** (resolution, inheritance, rollup,
-forecast, impact).
+feature-dependency expansion, forecast, impact).
 
 ## 11. Open questions
 
