@@ -1,0 +1,91 @@
+import {
+	BaseEdge,
+	EdgeLabelRenderer,
+	getBezierPath,
+	type EdgeProps,
+} from "@xyflow/react";
+import { isRough, type VisibleEdge } from "../model/graph";
+import { worst } from "../model/status";
+import type { LinkState } from "../model/types";
+import { select, useDerived } from "../state/store";
+import { STATE_LABEL, stateClass } from "./format";
+import { Icon, STATE_ICON } from "./icons";
+
+export interface LinkEdgeData extends Record<string, unknown> {
+	edge: VisibleEdge;
+	highlighted: boolean;
+	dimmed: boolean;
+}
+
+/** Arrowheads, one per state, referenced by the edges as url(#arrow-…). */
+export function EdgeMarkers() {
+	return (
+		<svg class="markers" aria-hidden="true" width="0" height="0">
+			<defs>
+				{["met", "warn", "block", "unk", "sel"].map((k) => (
+					<marker
+						key={k}
+						id={`arrow-${k}`}
+						viewBox="0 0 10 10"
+						refX="9"
+						refY="5"
+						markerWidth="7"
+						markerHeight="7"
+						orient="auto-start-reverse"
+					>
+						<path class={`m-${k}`} d="M0 0L10 5L0 10z" />
+					</marker>
+				))}
+			</defs>
+		</svg>
+	);
+}
+
+export function LinkEdge(props: EdgeProps) {
+	const { ws, idx, ev } = useDerived();
+	const data = props.data as LinkEdgeData | undefined;
+	if (!data) return null;
+	const { edge, highlighted, dimmed } = data;
+	const [path, labelX, labelY] = getBezierPath(props);
+	const state: LinkState = worst(
+		edge.linkIds.map((id) => ev.links.get(id) ?? "unknown"),
+	);
+	const cls = stateClass(state);
+	const links = edge.linkIds
+		.map((id) => ws.links[id])
+		.filter((l) => l !== undefined);
+	const first = links[0];
+	const rough =
+		!edge.rolledUp && first && !first.roughAccepted && isRough(idx, first);
+	const label = links.length === 1 ? first?.needs : `${links.length} links`;
+	const from = ws.nodes[edge.from]?.name ?? "";
+	const to = ws.nodes[edge.to]?.name ?? "";
+	const onClick = () => select({ kind: "links", linkIds: edge.linkIds });
+	return (
+		<>
+			<BaseEdge
+				id={props.id}
+				path={path}
+				className={`link ${cls}${edge.rolledUp ? " roll" : ""}${highlighted ? " sel" : ""}${dimmed ? " dim" : ""}`}
+				markerEnd={`url(#arrow-${highlighted ? "sel" : cls})`}
+				interactionWidth={16}
+			/>
+			<EdgeLabelRenderer>
+				<button
+					type="button"
+					class={`edge-label nodrag nopan ${cls}${highlighted ? " sel" : ""}${dimmed ? " dim" : ""}`}
+					style={{
+						transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+					}}
+					aria-label={`${edge.rolledUp ? "Rolled-up link" : "Link"}: ${from} requires ${to}. ${STATE_LABEL[state]}.`}
+					onClick={onClick}
+				>
+					<Icon name={STATE_ICON[state]} />
+					{label && <span class="edge-text">{label}</span>}
+					{edge.rolledUp && <span class="cnt">×{links.length}</span>}
+					{rough && <span class="rough">≈ refine</span>}
+				</button>
+			</EdgeLabelRenderer>
+		</>
+	);
+}

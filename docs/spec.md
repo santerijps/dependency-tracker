@@ -15,12 +15,12 @@ and one click on any link shows the exact chain of dependencies behind it.
 
 ## Concepts
 
-| Concept | Meaning |
-|---|---|
-| Workspace | An independent graph: its own nodes, links and node types. |
-| Node | Has an optional name and description. Optionally has a type. |
-| Node type | Name + list of property definitions. Untyped nodes are "base nodes". |
-| `has` link | Parent → child. A node has at most one parent. |
+| Concept         | Meaning                                                                      |
+| --------------- | ---------------------------------------------------------------------------- |
+| Workspace       | An independent graph: its own nodes, links and node types.                   |
+| Node            | Has an optional name and description. Optionally has a type.                 |
+| Node type       | Name + list of property definitions. Untyped nodes are "base nodes".         |
+| `has` link      | Parent → child. A node has at most one parent.                               |
 | `requires` link | Dependent → dependency. Carries an optional "needs" note and optional rules. |
 
 ## v1 scope
@@ -63,16 +63,16 @@ and one click on any link shows the exact chain of dependencies behind it.
 - A type may mark one enum property as its **status property**. Each option maps to
   `done`, `partial` or `not done`.
 - A `requires` link evaluates to **met**, **warning** or **blocked**:
-  1. If the link has rules, the first matching rule decides; otherwise its fallback.
-  2. Otherwise the target's status: `done` → met, `partial` → warning, `not done` → blocked.
-  3. If the target has no status but has children: met when all its children are met.
-  4. A base node with no status and no children → **unknown** (shown as a warning, not blocking).
+    1. If the link has rules, the first matching rule decides; otherwise its fallback.
+    2. Otherwise the target's status: `done` → met, `partial` → warning, `not done` → blocked.
+    3. If the target has no status but has children: met when all its children are met.
+    4. A base node with no status and no children → **unknown** (shown as a warning, not blocking).
 - A node is **blocked** if any of its own `requires` links is blocked.
 - **Doability:**
-  - Done node: 100%.
-  - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
-  - Leaf: 0% if blocked, else 100%.
-  - Otherwise: the mean of its children's doability, each child weighted equally.
+    - Done node: 100%.
+    - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
+    - Leaf: 0% if blocked, else 100%.
+    - Otherwise: the mean of its children's doability, each child weighted equally.
 - `requires` cycles are detected and flagged; links in a cycle evaluate to blocked.
 
 ### Condition builder (per link)
@@ -125,15 +125,15 @@ and one click on any link shows the exact chain of dependencies behind it.
 
 ## Key decisions
 
-| Decision | Choice | Why |
-|---|---|---|
-| Architecture | Client only, static site | Single user, local data |
-| Storage | IndexedDB (records per workspace) + JSON export | Structured data, thousands of records |
-| Settings | `localStorage`, keys prefixed `dependency-tracker:` | Small UI state |
-| Status engine | Recomputed in memory on every change | Trivial at 2,000 nodes |
-| Graph rendering | React Flow (xyflow) via `preact/compat` | Nested nodes for expand-in-place, pan/zoom/touch, component nodes |
-| Layout | ELK.js in a Web Worker, lazy-loaded | Proper compound (nested) layout; keeps first load small |
-| OpenAPI | `yaml` (lazy-loaded) + own internal `$ref` resolver | Avoid heavy parsers |
+| Decision        | Choice                                              | Why                                                               |
+| --------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
+| Architecture    | Client only, static site                            | Single user, local data                                           |
+| Storage         | IndexedDB (records per workspace) + JSON export     | Structured data, thousands of records                             |
+| Settings        | `localStorage`, keys prefixed `dependency-tracker:` | Small UI state                                                    |
+| Status engine   | Recomputed in memory on every change                | Trivial at 2,000 nodes                                            |
+| Graph rendering | React Flow (xyflow) via `preact/compat`             | Nested nodes for expand-in-place, pan/zoom/touch, component nodes |
+| Layout          | ELK.js in a Web Worker, lazy-loaded                 | Proper compound (nested) layout; keeps first load small           |
+| OpenAPI         | `yaml` (lazy-loaded) + own internal `$ref` resolver | Avoid heavy parsers                                               |
 
 ## Stack
 
@@ -144,17 +144,17 @@ and one click on any link shows the exact chain of dependencies behind it.
 
 ## Milestones
 
-1. **Scaffold** — project, CI, empty app on Pages. *Done:* URL loads, CI green.
+1. **Scaffold** — project, CI, empty app on Pages. _Done:_ URL loads, CI green.
 2. **Graph core** — sketch data hard-coded; expand/collapse, layout, pan/zoom, rolled-up links,
-   path panel, Reveal. *Done:* clicking App 1 → Service 1 shows the Story 1 path; Reveal opens
+   path panel, Reveal. _Done:_ clicking App 1 → Service 1 shows the Story 1 path; Reveal opens
    exactly Feature 1.
 3. **Editing and persistence** — CRUD nodes/links, undo/redo, IndexedDB, workspaces, JSON
-   export/import. *Done:* a workspace survives reload and an export/import round trip.
+   export/import. _Done:_ a workspace survives reload and an export/import round trip.
 4. **Node types** — type editor, all property kinds, validated forms, always-show, quick peek.
-   *Done:* create a "Service" type and nodes of it with validation.
+   _Done:_ create a "Service" type and nodes of it with validation.
 5. **Status and rules** — status mapping, blocking, doability, condition builder, rough markers,
-   "needs" labels. *Done:* sketch shows 50% / 100% / 75%; staging/prod rule shows a warning.
+   "needs" labels. _Done:_ sketch shows 50% / 100% / 75%; staging/prod rule shows a warning.
 6. **Search and polish** — palette, hideable panels, shortcuts, tablet touch, a11y pass.
-   *Done:* `/` finds a hidden node; whole app usable by keyboard.
-7. **OpenAPI import** — *Done:* the Petstore sample produces an API node with operation children
+   _Done:_ `/` finds a hidden node; whole app usable by keyboard.
+7. **OpenAPI import** — _Done:_ the Petstore sample produces an API node with operation children
    and schemas.

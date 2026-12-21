@@ -1,0 +1,157 @@
+import { describe, expect, test } from "bun:test";
+import {
+	ancestors,
+	indexGraph,
+	isRough,
+	revealLinks,
+	visibleEdges,
+	visibleNodes,
+} from "../src/model/graph";
+import { sampleWorkspace } from "../src/model/sample";
+import { cyclicLinks, evaluate } from "../src/model/status";
+import type { Workspace } from "../src/model/types";
+
+const ws = sampleWorkspace();
+const idx = indexGraph(ws);
+
+describe("visibility", () => {
+	test("only top-level nodes are visible at first", () => {
+		expect(visibleNodes(idx, new Set())).toEqual([
+			"web",
+			"mobile",
+			"payments",
+			"inventory",
+			"identity",
+		]);
+	});
+
+	test("expanding shows children right after their parent", () => {
+		const v = visibleNodes(idx, new Set(["web"]));
+		expect(v.slice(0, 3)).toEqual(["web", "checkout", "search"]);
+		expect(v).not.toContain("pay-card");
+	});
+
+	test("children of a collapsed node stay hidden even if the child is expanded", () => {
+		expect(visibleNodes(idx, new Set(["checkout"]))).not.toContain(
+			"pay-card",
+		);
+	});
+});
+
+describe("rolled-up edges", () => {
+	test("links from hidden children roll up to the nearest visible ancestor", () => {
+		const edges = visibleEdges(ws, new Set(visibleNodes(idx, new Set())));
+		const webPay = edges.find((e) => e.id === "web->payments");
+		expect(webPay).toEqual({
+			id: "web->payments",
+			from: "web",
+			to: "payments",
+			linkIds: ["pay-card--payments"],
+			rolledUp: true,
+		});
+		expect(edges.find((e) => e.id === "payments->identity")?.rolledUp).toBe(
+			false,
+		);
+	});
+
+	test("an expanded path shows the real link", () => {
+		const edges = visibleEdges(
+			ws,
+			new Set(visibleNodes(idx, new Set(["web", "checkout"]))),
+		);
+		expect(edges.find((e) => e.id === "pay-card->payments")?.rolledUp).toBe(
+			false,
+		);
+	});
+
+	test("links inside one collapsed node are not drawn", () => {
+		const local: Workspace = {
+			...ws,
+			links: {
+				...ws.links,
+				inner: {
+					id: "inner",
+					from: "guest",
+					to: "pay-card",
+					needs: "",
+				},
+			},
+		};
+		expect(
+			visibleEdges(local, new Set(visibleNodes(idx, new Set()))).some(
+				(e) => e.linkIds.includes("inner"),
+			),
+		).toBe(false);
+	});
+
+	test("reveal expands exactly the ancestors of both ends", () => {
+		expect(
+			[...revealLinks(ws, new Set(), ["pay-card--payments"])].sort(),
+		).toEqual(["checkout", "web"]);
+	});
+
+	test("ancestors are listed from the top", () => {
+		expect(ancestors(ws, "pay-card")).toEqual(["web", "checkout"]);
+	});
+
+	test("links touching a node with children are rough", () => {
+		expect(isRough(idx, { from: "search", to: "inventory" })).toBe(true);
+		expect(isRough(idx, { from: "pay-card", to: "identity" })).toBe(false);
+	});
+});
+
+describe("status", () => {
+	const ev = evaluate(ws, idx);
+
+	test("a link to an unfinished dependency is blocked", () => {
+		expect(ev.links.get("pay-card--payments")).toBe("blocked");
+		expect(ev.links.get("payments--identity")).toBe("met");
+		expect(ev.blocked.has("pay-card")).toBe(true);
+	});
+
+	test("doability matches the sketch: 50%, 100%, 75%", () => {
+		expect(ev.doability.get("checkout")).toBe(50);
+		expect(ev.doability.get("search")).toBe(100);
+		expect(ev.doability.get("web")).toBe(75);
+	});
+
+	test("a node with its own blocked requirement is 0%", () => {
+		expect(ev.doability.get("mobile")).toBe(0);
+	});
+
+	test("a target with no status and no children is unknown", () => {
+		const local: Workspace = {
+			...ws,
+			links: { x: { id: "x", from: "guest", to: "mobile", needs: "" } },
+		};
+		expect(evaluate(local, idx).links.get("x")).toBe("unknown");
+	});
+
+	test("a target without status takes the worst state of its children", () => {
+		const local: Workspace = {
+			...ws,
+			links: {
+				x: { id: "x", from: "mobile", to: "payments", needs: "" },
+			},
+		};
+		local.nodes = {
+			...ws.nodes,
+			payments: { ...ws.nodes.payments!, values: {} },
+		};
+		// Endpoint children have no status, so the result is unknown rather than met.
+		expect(evaluate(local, idx).links.get("x")).toBe("unknown");
+	});
+
+	test("cycles are detected and blocked", () => {
+		const local: Workspace = {
+			...ws,
+			links: {
+				a: { id: "a", from: "identity", to: "inventory", needs: "" },
+				b: { id: "b", from: "inventory", to: "identity", needs: "" },
+				c: { id: "c", from: "web", to: "identity", needs: "" },
+			},
+		};
+		expect([...cyclicLinks(local)].sort()).toEqual(["a", "b"]);
+		expect(evaluate(local, idx).links.get("a")).toBe("blocked");
+	});
+});
