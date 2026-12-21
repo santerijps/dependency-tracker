@@ -1,4 +1,4 @@
-# Dependency Tracker — Product & Technical Spec (draft v0.1)
+# Dependency Tracker — Product & Technical Spec (draft v0.2)
 
 > A living, developer-owned model of **what my app needs from the ecosystem**, and a calculator
 > that answers **what can be built now, what can ship now, and what exactly we are waiting on**.
@@ -23,9 +23,9 @@ Status: draft · Audience: developers · Author/maintainer: single developer (fo
 ### Goals
 - G1. Be the developer's **source of truth** for how an app integrates with its dependencies, down
   to endpoint and response-field level.
-- G2. **Calculate** (never hand-enter) the readiness of every feature: *buildable %*, *shippable %*,
+- G2. **Calculate** (never hand-enter) the readiness of every feature: *buildable %*, *integrated %*,
   release verdict, and the blocker list by severity, **per environment**.
-- G3. **Forecast** when features become buildable/shippable from dependency ETAs.
+- G3. **Forecast** when features become buildable, releasable and fully integrated from dependency ETAs.
 - G4. Show **impact**: when a dependency changes or disappears, show which feature parts are hit.
 - G5. Be **visual and fast**: graph-first, keyboard-driven search, quick inline editing.
 - G6. Run **entirely in the browser** with export/import of workspaces.
@@ -105,12 +105,23 @@ critical for checkout and trivial for a greeting banner.
 | `description` | markdown | Why this is needed and how it's used |
 | `usage` | optional text | e.g. "rendered in status badge", "used to filter list" |
 
-**Granularity is optional and refinable.** You can start with `SAVU → cmapi` (system to system) and
-later refine it to `Contract list → GET /contracts → contract.status`. A link to a coarse target
-uses the coarse target's availability.
+**Granularity is optional and refinable.** You can start coarse with `Contracts (feature) → cmapi`
+(a feature linked to a whole system) and later refine it to `Contract list → GET /contracts` and
+`Status badge → contract.status`. A link to a coarse target uses the coarse target's availability.
+When you add finer links under a coarse one, the UI offers to delete the coarse link, so the same
+need isn't counted twice.
+
+**System → system links from an app** (e.g. `SAVU → cmapi` with no feature yet) are
+**integration declarations**. They draw the edge in the graph and take part in impact traversal,
+but they **do not feed readiness**. Only links from feature nodes count. The graph flags an app's
+integration declaration that has no feature links under it as *not yet mapped*.
 
 **Inheritance down the feature tree ("dependencies trickle down"):** a link declared on a feature
 applies to **all of its descendant parts**. A link declared on a part applies to that part only.
+
+**Duplicate effective links:** if a part ends up with several effective links to the same target
+(its own plus inherited ones), they merge into one: the **worst severity** wins, and `mockable` is
+true only if **all** of them are mockable.
 
 **Provider chains** (cmapi → CustomerDB): Systems and capabilities can depend on other systems and
 capabilities. In v1 these chains are **documentation plus impact traversal**: they are used for path
@@ -137,9 +148,20 @@ availability[envId] = {
 }
 ```
 
-**Resolution:** if a node has no entry for an environment, the value is inherited from the nearest
-ancestor that has one (field → endpoint → system). If nothing is found, the status is `unknown`.
-`unknown` counts as not available and is flagged in the UI as *needs verification*.
+Availability can be set on **systems and capabilities**.
+
+**Resolution** for node `N` in environment `E`:
+1. If **any ancestor** is explicitly `unavailable` in `E`, `N` is unavailable (a system that is down
+   takes all its endpoints with it). Its `expectedBy` is the later of its own and that ancestor's.
+2. Otherwise, `N`'s own entry is used if it has one.
+3. Otherwise, the entry is inherited from the nearest ancestor that has one (field → endpoint →
+   system).
+4. If nothing is found, the status is `unknown`. `unknown` counts as not available and is flagged in
+   the UI as *needs verification*.
+
+Because of rule 3, a new endpoint under an available system reads as available until you say
+otherwise. Capabilities created by OpenAPI import therefore get an explicit `unknown` for every
+environment, and the inspector always shows whether a status is set on the node or inherited.
 
 ### 3.6 Owners
 
@@ -164,7 +186,8 @@ Sample { id, capabilityId, envId, capturedAt, source: "manual" | "fetch",
 
 - Paste a response manually, or use **Fetch** for capabilities with an env base URL. Fetch is
   best-effort: browser CORS and auth will often prevent it, so manual paste is the main path.
-- **Response Field** capabilities have a `jsonPath`. The inspector shows the field's current value
+- **Response Field** capabilities have a `jsonPath`, absolute from the response body root of the
+  parent endpoint's success response (e.g. `$.items[*].status`). The inspector shows the field's current value
   in the latest sample per environment ("`contract.status` = `"ACTIVE"` in test, captured 3 days
   ago").
 - The UI flags samples older than a configurable age (default 30 days) as stale.
@@ -206,36 +229,57 @@ ancestor features), with target availability `A = resolve(L.to, E)`:
 ### 4.2 Two axes per feature part (leaf)
 
 - **Build axis (mockability):** a part is *buildable* if it has **no blocked links**.
-- **Release axis (severity):** a part is *shippable* if **all links are satisfied**.
+- **Integration axis:** a part is *integrated* if **all links are satisfied** (it runs on real
+  dependencies in `E`).
+- **Release axis (severity):** see the release verdict in §4.3. Severity decides whether missing
+  integration stops a release.
 
-Each leaf has a `weight` (number, default 1) for its share of the parent feature. Weight is entered
-on the feature node.
+A leaf with **no effective links** counts as buildable and integrated, but is marked
+*no dependencies declared*. This keeps "has no dependencies" visibly apart from "not analysed yet".
+Setting `depsReviewed: true` on the node clears the marker.
 
 ### 4.3 Feature rollup
 
-For any feature node `F` (including an app's whole feature tree):
+Each feature node has a `weight` (default 1): its share **among its siblings**. Percentages roll up
+recursively, so adding parts to one sub-feature doesn't shift the share of its siblings:
+
+```
+buildable(leaf)  = 1 if buildable else 0
+buildable(F)     = Σ w(c) · buildable(c) / Σ w(c)   over children c of F
+integrated(...)  = the same with the integration axis
+```
+
+For any feature node `F` (and for an app: the weighted rollup of its top-level features):
 
 | Output | Definition |
 |---|---|
-| **Buildable %** | Σ weight(buildable leaves) / Σ weight(all leaves) |
-| **Shippable %** | Σ weight(shippable leaves) / Σ weight(all leaves) |
-| **Blocker counts** | Distinct unsatisfied links under `F`, grouped by severity: "1 critical · 3 major · 2 minor" |
+| **Buildable %** | `buildable(F)`: the share that can be built today, with mocks where allowed |
+| **Integrated %** | `integrated(F)`: the share that runs on real dependencies |
+| **Blocker counts** | Distinct **targets** of unsatisfied links under `F`, each counted once at its worst severity: "1 critical · 3 major · 2 minor missing" |
 | **Release verdict** | Worst severity among unsatisfied links: `critical` → **Release-blocked**; `major` → **At risk**; `minor` only → **Shippable with gaps**; none → **Complete** |
 | **Build verdict** | Buildable % = 100 → **Buildable**; > 0 → **Partly buildable**; 0 → **Build-blocked** |
 
 The UI shows this as the headline, never as a single "blocked" flag:
 
-> **Contract overview** · test · buildable **67%** · shippable **50%** · Release-blocked
+> **Contract overview** · test · buildable **67%** · integrated **50%** · Release-blocked
 > · 1 critical (not mockable) · 1 minor (mocked)
 
 ### 4.4 Forecast (time)
 
-- **Shippable-by date** for `F` in `E` = max(`expectedBy`) over the targets of all unsatisfied links.
-- **Buildable-by date** = the same, over blocked (non-mockable) links only.
+For `F` in `E`, each forecast is max(`expectedBy`) over the targets of a set of unsatisfied links:
+
+| Forecast | Links considered |
+|---|---|
+| **Buildable-by** | blocked (non-mockable) links |
+| **Releasable-by** (verdict reaches *Shippable with gaps* or better) | critical and major links |
+| **Fully integrated-by** | all unsatisfied links |
+
 - If any relevant target has no `expectedBy`, the forecast is **unknown** and lists the missing ETAs.
-- **What-if date:** setting the evaluation date `D` to a future date treats every availability whose
-  `expectedBy ≤ D` as available. This lets you scrub a timeline to see readiness grow.
-- The forecast also flags ETAs that have passed while the status is still unavailable.
+- **Overdue ETAs** (`expectedBy` < today while still unavailable) are flagged. Overdue ETAs make the
+  forecast **unknown**, because the promise was broken.
+- **What-if date:** setting `D` to a **future** date treats an availability as available when
+  `today < expectedBy ≤ D`. Overdue ETAs are never treated as met. With `D` = today (the default),
+  nothing is assumed. Scrubbing `D` along the timeline shows readiness grow.
 
 ### 4.5 Impact analysis ("updates trickle down")
 
@@ -262,9 +306,10 @@ SAVU · feature **Contract overview** (Jira `PROJ-412`) · environment `test`
 | Status badge | 1 | `contract.status` field | minor | yes | unavailable, ETA 2027-01-15 | mocked |
 | Cancel contract | 2 | `POST /contracts/{id}/cancel` | critical | no | unavailable, ETA 2027-02-01 | blocked |
 
-- Buildable = (3+1)/6 = **67%** · Shippable = 3/6 = **50%**
+- Buildable = (3+1)/6 = **67%** · Integrated = 3/6 = **50%**
 - Release verdict: **Release-blocked** (1 critical) · blockers: 1 critical, 0 major, 1 minor
-- Buildable-by **2027-02-01** · Shippable-by **2027-02-01**
+- Buildable-by **2027-02-01** · Releasable-by **2027-02-01** · Fully integrated-by **2027-02-01**
+  (the minor status field, due 2027-01-15, does not move the release date)
 - Jira says `PROJ-412: Blocked`. The tool says: two thirds can be built today. The cancel flow
   waits on cmapi's cancel endpoint in test (owner: Team Contracts, ETA 2027-02-01).
 
@@ -303,8 +348,10 @@ interface Node {
   fields: Record<string, unknown>;       // custom field values
   externalRefs: ExternalRef[];           // Jira, docs, repos…
   tags: string[];
-  // capability-only
+  depsReviewed?: boolean;                // features only, §4.2
+  // system + capability
   availability?: Record<ID /*envId*/, Availability>;
+  // capability-only
   endpoint?: { method: string; path: string; operationId?: string; specId?: ID };
   field?: { jsonPath: string; dataType?: string; example?: unknown };
   // system-only
@@ -351,7 +398,9 @@ explored.
   tickets, and a ticket can be referenced by many parts).
 - Optional per-part `implStatus: "not started" | "in progress" | "done"`. This is a separate
   dimension from dependency readiness, and it is not required.
-- **Jira view (derived):** group feature parts by Jira key and run the §4.3 rollup per key. This
+- Jira refs are **inherited down the feature tree**: a ref on a feature covers all of its parts.
+- **Jira view (derived):** group features by Jira key. A key's rollup is the weighted §4.3 rollup
+  over the topmost features that reference it, plus the merged blocker list. This
   directly produces "PROJ-412 is marked Blocked; actually 67% buildable, 1 critical blocker".
 - **Pros:** smallest model; nothing duplicated from Jira; the feature tree stays the stable spine of
   the documentation; it directly addresses the original pain.
@@ -409,9 +458,9 @@ environment, re-map it to the new operation, or dismiss.
 |---|---|
 | **Graph** (default) | POV app at the centre; the systems it depends on around it. Arrows point **consumer → provider**. |
 | **Integration focus** | Pick two systems (e.g. *SAVU × cmapi*): a two-column view of SAVU feature parts ↔ cmapi capabilities. Answers "where in SAVU is cmapi data used". |
-| **Readiness** | The POV app's feature tree as rows with buildable/shippable bars, verdicts and blocker counts. Can switch to a **Jira grouping**. |
+| **Readiness** | The POV app's feature tree as rows with buildable/integrated bars, verdicts and blocker counts. Can switch to a **Jira grouping**. |
 | **Blockers** | Unsatisfied links grouped by **target**: what we're waiting on, owner/contact, ETA, and how many feature parts and how much weight each one blocks. Sorted by impact. |
-| **Timeline** | Capability ETAs on a time axis, with the forecast buildable/shippable curve for the app or a selected feature. Scrubbing sets the what-if date. |
+| **Timeline** | Capability ETAs on a time axis, with the forecast buildable/integrated curve for the app or a selected feature. Scrubbing sets the what-if date. |
 | **Inspector** (side panel, every view) | Edit name, type, description, custom fields (with inherited values), owner, availability grid (env × status/ETA), samples, incoming/outgoing links, readiness. |
 
 ### 8.3 Graph behaviour
@@ -424,6 +473,9 @@ environment, re-map it to the new operation, or dismiss.
 - **Path highlight:** selecting a node highlights every path from the POV app through it to the
   root providers, and dims everything else.
 - **Filters:** by system, owner, severity, link state, tag, and "only unsatisfied".
+- **Saved views:** a named combination of POV, focus systems, filters, expand level and pinned
+  layout (e.g. "SAVU × cmapi, unsatisfied only"). Views open in tabs, so several graphs can be kept
+  side by side.
 - **Layout:** layered (left-to-right: app → services → their providers), with manual pinning saved
   per view.
 
