@@ -77,7 +77,7 @@ export function groupHeaderWidth(
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const option = statusOption(ws, node);
 	const sans = '"Geist", system-ui, sans-serif';
-	let w = 20 + 28 + 40 + 24; // padding, collapse button, percentage, info
+	let w = 20 + 28 + 88 + 24; // padding, collapse button, "75% doable", info
 	let items = 4;
 	w += textWidth(node.name || "Untitled", `600 14.5px ${sans}`);
 	if (type) {
@@ -139,6 +139,22 @@ function Bar({ value }: { value: number }) {
 			aria-hidden="true"
 		>
 			<i style={{ width: `${value}%` }} />
+		</span>
+	);
+}
+
+/**
+ * The doability percentage, labelled so it doesn't read as completion: it is how
+ * much of the node can be worked on now, not how much is finished.
+ */
+function Doable({ value }: { value: number }) {
+	return (
+		<span
+			class="pct"
+			title={`${pct(value)} doable: the share of this work that nothing blocks right now. It isn’t how complete it is.`}
+		>
+			{pct(value)}
+			<small> doable</small>
 		</span>
 	);
 }
@@ -281,9 +297,7 @@ export function CardNode({ id }: NodeProps) {
 					</span>
 				)}
 				<Bar value={doable} />
-				<span class="pct" aria-label={`${pct(doable)} doable`}>
-					{pct(doable)}
-				</span>
+				<Doable value={doable} />
 				{kids > 0 && (
 					<button
 						type="button"
@@ -338,7 +352,7 @@ export function GroupNode({ id }: NodeProps) {
 						Blocked
 					</span>
 				)}
-				<span class="pct">{pct(doable)}</span>
+				<Doable value={doable} />
 				<PeekButton id={id} name={node.name} />
 			</div>
 		</div>
