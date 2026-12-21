@@ -1,4 +1,4 @@
-# Dependency Tracker — MVP Spec (v1.0)
+# Dependency Tracker — MVP Spec (v1.1)
 
 > Draw your ecosystem as **nodes inside nodes**, connect them with **dependency edges at any
 > level**, and look at the same graph **from the top or as deep as you like**.
@@ -150,9 +150,7 @@ Projected edges with the same `va → vb` merge into one, which remembers its **
 | Exactly one underlying edge, and it really is `va → vb` | A plain arrow (**direct**) |
 | Anything else | An arrow with a **count pill** (`4 deps`): **rolled up** |
 
-Selecting a rolled-up edge lists its underlying edges with full paths
-(`Contract overview › Status badge → GET /contracts › contract.status`) and offers **Show at
-depth N**, the shallowest depth at which they separate.
+Clicking a rolled-up edge **reveals** exactly which nodes it connects (§4.3).
 
 ### 4.3 Selection and highlighting
 
@@ -160,8 +158,24 @@ depth N**, the shallowest depth at which they separate.
   rest. The inspector shows: type, name, description, *Contains*, *Depends on* and *Depended on
   by*. Each list is grouped by the visible node at the current depth, with `via …` notes showing
   which child carries the edge.
-- Selecting an **edge** shows its endpoints, label, description, or its underlying edges if
-  rolled up.
+- Clicking a **direct edge** highlights it and its two end nodes and dims the rest. The
+  inspector shows both ends with full paths, the label and the description.
+- Clicking a **rolled-up edge** shows exactly which nodes it connects, in the graph itself
+  (**edge reveal**):
+  - Both end nodes open in place, but **only along the paths to the underlying edges' ends**.
+    For SAVU → cmapi, SAVU shows Contract overview › Contract list, Status badge and Cancel
+    contract, and Billing › Invoice list. cmapi shows GET /contracts › contract.status,
+    POST /contracts/{id}/cancel and GET /contracts/{id}/invoices. Siblings that take no part
+    stay hidden, and containers say how many of their children are shown (`3 of 3 parts`).
+  - Each underlying edge is drawn on its own, highlighted and numbered. All other nodes and
+    edges are dimmed and stay where they are, as far as the layout allows.
+  - The inspector lists the same numbered edges with full paths
+    (`Contract overview › Status badge → GET /contracts › contract.status`). Hovering a row
+    highlights its edge, and clicking a row selects that edge.
+  - **Esc**, clicking empty space or **Close** returns to the previous view. **Keep this view**
+    turns the revealed nodes into ordinary manual expansions (§4.1).
+  - An edge with many underlying edges (over 12) reveals the first 12 and offers **Show all**.
+  - The reveal is part of `ViewState` (`revealEdge`), so the projection computes it (§8).
 
 ### 4.4 Drill-in (focus)
 
@@ -181,7 +195,34 @@ Double-clicking a node, or **Drill into** in the inspector, makes it the **focus
 - Arrows are orthogonal (straight segments with right-angle bends).
 - The layout is recomputed on every structural change. Expand, collapse and focus changes
   animate (no animation under *reduce motion*).
-- Pan and zoom with mouse or trackpad. **F** fits the graph to the screen.
+
+### 4.6 Pan, zoom and large graphs
+
+A workspace can have dozens of top-level nodes, so the graph is an endless canvas, not a page.
+
+- **Pan**: drag empty space, scroll (mouse wheel or two-finger trackpad), `Space` + drag, or the
+  arrow keys.
+- **Zoom**: `Ctrl` + scroll, pinch, `+` / `−`, or the zoom control. 10 %–200 %, centred on the
+  pointer. `0` resets to 100 %.
+- **Fit** (`F`) shows everything. **Zoom to selection** (`Z`) frames the selected node, or the
+  ends of the selected edge.
+- **Zoom control** (bottom right): `−`, the current zoom (click it for 100 %), `+`, fit, zoom to
+  selection, and the minimap toggle.
+- **Minimap** (bottom left): the whole graph in miniature, with type colours and a frame for the
+  visible area. Click or drag in it to move the view. It turns on by itself when the graph does
+  not fit at 100 %, and stays as the user leaves it once toggled.
+- **Semantic zoom**, so a zoomed-out graph stays readable:
+  - Below 75 %, cards show only the type colour and the name, and count pills show only on
+    highlighted edges.
+  - Below 35 %, cards become coloured blocks with names on hover. Edges between the same two
+    columns are bundled.
+- **Finding things in a big graph**: selecting a node in the outline or search pans the view to
+  it, without changing the zoom unless the node would be smaller than readable. Selecting a node
+  highlights its edges and dims the rest, which makes its neighbours easy to spot even when zoomed
+  out.
+- **Type filter** chips above the graph show the count per type label. Turning one off hides
+  those top-level nodes and rolls their edges into a `+N hidden` note on the touching nodes.
+- Each workspace remembers its pan, zoom and filters (in the view state, not in the export).
 
 ## 5. Editing
 
@@ -258,7 +299,9 @@ src/
 **The projection is the core**, and it is a pure function:
 
 ```ts
-interface ViewState { depth: number | "all"; focusId?: ID; expanded: Set<ID>; collapsed: Set<ID>; selectedId?: ID }
+interface ViewState { depth: number | "all"; focusId?: ID; expanded: Set<ID>; collapsed: Set<ID>;
+                      selectedId?: ID; revealEdge?: { fromId: ID; toId: ID }; hiddenTypes: Set<string> }
+// Viewport (pan, zoom, minimap on/off) lives in the UI layer, not in the projection.
 
 interface DrawnNode { id: ID; parentDrawnId?: ID; mode: "expanded" | "collapsed" | "leaf";
                       childCounts: Record<string, number>; internalEdgeCount: number }
@@ -270,7 +313,9 @@ function project(ws: WorkspaceData, view: ViewState): { nodes: DrawnNode[]; edge
 It is unit- and property-tested. Example properties:
 - every underlying edge appears in exactly one drawn edge, or is counted as internal;
 - at depth "all" every edge is direct;
-- raising the depth never merges edges that were separate.
+- raising the depth never merges edges that were separate;
+- revealing a rolled-up edge draws each of its underlying edges as a direct edge, and draws no
+  node that is not an end of one of them or an ancestor of such an end.
 
 It is recomputed in full on each change, which is fine at the expected size (a few thousand
 nodes).
@@ -283,16 +328,20 @@ nodes).
    containers with features and endpoints, and edges between them.
 3. **Depth 3, focused on Contract overview**: its parts, and only the cmapi and Payments API
    nodes they touch, including a field inside an endpoint.
-4. **Rolled-up edge selected**: SAVU → cmapi and the four edges it is made of.
+4. **Edge reveal**: SAVU → cmapi clicked. Both ends open just enough to show the four
+   numbered edges and the exact nodes they connect. Payments API is dimmed.
 5. **Creating**: the new-node popover inside cmapi, and adding a dependency from the inspector by
    search, with "create and link" for a node that doesn't exist yet.
+6. **Many top-level nodes**: 32 top-level nodes at 75 %, panned so part of the graph is off
+   screen. cmapi is selected, its four users and one dependency are highlighted, and the rest is
+   dimmed. The minimap, zoom control and type filter chips are shown.
 
 ## 10. Milestones
 
 1. **M1 Model & storage:** types, rules, Dexie repository, workspaces, export/import, tests.
 2. **M2 Projection:** depth, roll-up, focus, plus property tests. This is the heart of the MVP.
 3. **M3 Graph UI:** React Flow sub-flows + ELK layout, expand/collapse, drill-in, selection and
-   highlighting, inspector.
+   highlighting, edge reveal, inspector, pan/zoom controls, minimap, semantic zoom, type filter.
 4. **M4 Editing & finding:** new-node popover, drag-to-link, `L` link, outline drag-and-drop,
    Ctrl+K palette, undo/redo.
 
