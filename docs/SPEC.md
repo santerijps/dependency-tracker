@@ -1,4 +1,4 @@
-# Dependency Tracker — Product & Technical Spec (draft v0.2)
+# Dependency Tracker — Product & Technical Spec (draft v0.3)
 
 > A living, developer-owned model of **what my app needs from the ecosystem**, and a calculator
 > that answers **what can be built now, what can ship now, and what exactly we are waiting on**.
@@ -93,7 +93,8 @@ show up in an "Unsorted" bucket.
 A **dependency** is a directed edge: *consumer depends on provider*.
 
 - **from:** a Feature node (any depth), or a System/Capability (provider chain, see below)
-- **to:** a Capability or System node (any depth)
+- **to:** a Capability or System node (any depth), or **another Feature** (feature dependency,
+  e.g. "Cancel contract" needs "Authentication"; see §4.7)
 
 **Severity and mockability live on the link, not on the target node.** The same endpoint can be
 critical for checkout and trivial for a greeting banner.
@@ -122,6 +123,10 @@ applies to **all of its descendant parts**. A link declared on a part applies to
 **Duplicate effective links:** if a part ends up with several effective links to the same target
 (its own plus inherited ones), they merge into one: the **worst severity** wins, and `mockable` is
 true only if **all** of them are mockable.
+
+**Feature dependencies** (feature → feature) can point to any feature, also in another app, except
+the source's own ancestors or descendants (the part-of tree already covers those). Their effect is
+calculated in §4.7.
 
 **Provider chains** (cmapi → CustomerDB): Systems and capabilities can depend on other systems and
 capabilities. In v1 these chains are **documentation plus impact traversal**: they are used for path
@@ -259,6 +264,9 @@ For any feature node `F` (and for an app: the weighted rollup of its top-level f
 | **Release verdict** | Worst severity among unsatisfied links: `critical` → **Release-blocked**; `major` → **At risk**; `minor` only → **Shippable with gaps**; none → **Complete** |
 | **Build verdict** | Buildable % = 100 → **Buildable**; > 0 → **Partly buildable**; 0 → **Build-blocked** |
 
+**Severity never changes the percentages.** Percentages measure share of the feature (by weight);
+severity drives only the release verdict, the blocker counts and the release forecast.
+
 The UI shows this as the headline, never as a single "blocked" flag:
 
 > **Contract overview** · test · buildable **67%** · integrated **50%** · Release-blocked
@@ -283,9 +291,10 @@ For `F` in `E`, each forecast is max(`expectedBy`) over the targets of a set of 
 
 ### 4.5 Impact analysis ("updates trickle down")
 
-The engine supports reverse traversal from any capability or system:
+The engine supports reverse traversal from any capability, system or feature:
 
-- Which links, feature parts, features and apps depend on it, directly or through provider chains?
+- Which links, feature parts, features and apps depend on it, directly, through feature
+  dependencies, or through provider chains?
 - How does readiness change if it becomes unavailable or available? (Preview before saving.)
 
 Triggered automatically by:
@@ -312,6 +321,38 @@ SAVU · feature **Contract overview** (Jira `PROJ-412`) · environment `test`
   (the minor status field, due 2027-01-15, does not move the release date)
 - Jira says `PROJ-412: Blocked`. The tool says: two thirds can be built today. The cancel flow
   waits on cmapi's cancel endpoint in test (owner: Team Contracts, ETA 2027-02-01).
+
+### 4.7 Feature dependencies
+
+A link `L` from feature `F` to feature `T` means "F needs all of T". It is **expanded into derived
+links**: for every **unsatisfied** effective link `R` anywhere under `T` (recursively, including
+T's own feature dependencies), `F` gets a derived link to `R`'s target with:
+
+| Attribute | Derived value | Why |
+|---|---|---|
+| `severity` | the **less severe** of `L.severity` and `R.severity` | A minor gap inside Authentication must not release-block Cancel just because Cancel needs Authentication critically, and a critical gap in T can't matter more to F than F's need for T |
+| `mockable` | `L.mockable` **or** `R.mockable` | If F can mock T as a whole, every gap in T is mockable for F. Otherwise F can build on top of T only where T itself runs on mocks |
+| `via` | the chain of feature links | Shown in the UI: "`POST /refresh` (via Authentication)" |
+
+After expansion, all of §4.1–§4.4 apply unchanged: merging duplicates, link states, rollups,
+counting blockers by distinct target, and forecasts (derived links point at capabilities, so their
+ETAs feed the forecast). A feature dependency whose target is fully integrated adds nothing.
+Implementation status (`implStatus`) of `T` is not considered in v1.
+
+**Need only part of a feature?** Link to the specific sub-feature or part (e.g. "Authentication ›
+Login") instead of the whole feature.
+
+**Cycles:** creating a feature link that would close a cycle (F → … → F, through feature links or
+the part-of tree) is **refused** in the editor, showing the cycle. On import, links in a cycle are
+kept but flagged as errors and **ignored** in calculations until the cycle is fixed.
+
+**Example (continuing §4.6):** *Cancel contract* also needs **Authentication** (critical, not
+mockable). Under Authentication, *Login* → identity `POST /token` is available in test, and
+*Session refresh* → `POST /refresh` is unavailable in test (major, mockable, ETA 2027-01-20).
+Cancel contract gets a derived link to `POST /refresh`: severity min(critical, major) = **major**,
+mockable = no or yes = **yes**, so it is *mocked*. The percentages don't change (Cancel was already
+blocked by its own endpoint), and the blockers become **1 critical · 1 major · 1 minor**, with
+`POST /refresh` listed "via Authentication".
 
 ---
 
@@ -380,8 +421,9 @@ interface ChangeEvent { id: ID; at: string; nodeId?: ID; dependencyId?: ID;
 
 Validation rules:
 - `Dependency.fromId` must be a feature, or a system/capability (provider chain).
-- `Dependency.toId` must be a system or capability. Feature → feature links are out of v1
-  (see §11).
+- `Dependency.toId` must be a system or capability, or a feature when `fromId` is a feature.
+- A feature link may not target the source's own ancestor or descendant, and may not close a cycle
+  (§4.7).
 - The part-of tree is acyclic, and kinds may nest only as in §3.2.
 - A cycle in provider chains is allowed but highlighted as a warning.
 
@@ -469,7 +511,7 @@ environment, re-map it to the new operation, or dismiss.
   Click a system or feature to expand it in place.
 - **Aggregated edges** show a count badge and the colour of their worst state.
 - **Colour code:** green = satisfied, amber = mocked, red = blocked, grey = unknown. Line style:
-  solid = feature dependency, dashed = provider chain.
+  solid = feature → capability/system, dotted = feature → feature, dashed = provider chain.
 - **Path highlight:** selecting a node highlights every path from the POV app through it to the
   root providers, and dims everything else.
 - **Filters:** by system, owner, severity, link state, tag, and "only unsatisfied".
@@ -534,23 +576,21 @@ forecast, impact).
 
 ## 11. Open questions
 
-1. **Feature → feature dependencies** (e.g. "Cancel contract" needs "Authentication"): model them
-   as links whose state is derived from the target feature's readiness? Deferred from v1 because it
-   needs cycle handling.
-2. **Partial availability:** is `available | unavailable | unknown` enough, or is "available but
+Decided: feature → feature dependencies are in v1 (§4.7); severity does not affect percentages
+(§4.3).
+
+1. **Partial availability:** is `available | unavailable | unknown` enough, or is "available but
    unstable or incomplete" needed?
-3. **Should severity affect the percentages,** e.g. weight a leaf by its worst link severity, or
-   stay purely in the verdict and counts as specified?
-4. **Mocks as things:** with a yes/no `mockable` flag, the tool doesn't know whether a mock
+2. **Mocks as things:** with a yes/no `mockable` flag, the tool doesn't know whether a mock
    *exists*. Is that distinction needed later?
-5. **Multiple POV apps** in one workspace: are cross-app views (two apps sharing a service) needed
+3. **Multiple POV apps** in one workspace: are cross-app views (two apps sharing a service) needed
    early?
 
 ## 12. Milestones
 
 1. **M1 Foundation:** data model, IndexedDB repository, workspace wizard with presets, node/type/owner
    CRUD, inspector, command palette, export/import.
-2. **M2 Engine:** availability resolution, inheritance, link states, rollups, verdicts, plus tests.
+2. **M2 Engine:** availability resolution, inheritance, link states, feature-dependency expansion and cycle checks, rollups, verdicts, plus tests.
    Readiness and Blockers views.
 3. **M3 Graph:** POV graph, aggregated edges, expand levels, path highlight, filters, link by drag.
 4. **M4 OpenAPI:** import and picker, field expansion, re-import diff with impact.
