@@ -247,7 +247,7 @@ function LinkPaths({ linkIds }: { linkIds: string[] }) {
 		.map((id) => ws.links[id])
 		.filter((l) => l !== undefined);
 	const first = links[0];
-	if (!first) return <Empty text="This link no longer exists." />;
+	if (!first) return null;
 	const isVisible = (id: string) =>
 		ancestors(ws, id).every((a) => expanded.has(a));
 	const allVisible = links.every((l) => isVisible(l.from) && isVisible(l.to));
@@ -410,7 +410,7 @@ function NodeEditor({ id }: { id: string }) {
 		}
 	}, [editFocus, id]);
 	const node = ws.nodes[id];
-	if (!node) return <Empty text="This node no longer exists." />;
+	if (!node) return null;
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const option = statusOption(ws, node);
 	const kids = childrenOf(idx, id);
@@ -608,22 +608,6 @@ function NodeEditor({ id }: { id: string }) {
 	);
 }
 
-function Empty({ text }: { text: string }) {
-	return (
-		<>
-			<div class="panel-head">
-				<div>
-					<h2>Details</h2>
-				</div>
-				<Close />
-			</div>
-			<div class="panel-body">
-				<p class="muted">{text}</p>
-			</div>
-		</>
-	);
-}
-
 export function Inspector() {
 	const selection = useStore((s) => s.selection);
 	return (
@@ -636,9 +620,6 @@ export function Inspector() {
 					key={selection.linkIds.join()}
 					linkIds={selection.linkIds}
 				/>
-			)}
-			{!selection && (
-				<Empty text="Select a node or a link to see its details. Select a dashed link to see the exact dependency path behind it." />
 			)}
 		</aside>
 	);

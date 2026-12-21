@@ -477,6 +477,14 @@ export function goTo(id: string): void {
 	});
 }
 
+/** Whether something selected still exists, so the side panel has something to show. */
+export function hasSelection(s: AppState): boolean {
+	const sel = s.selection;
+	if (!sel) return false;
+	if (sel.kind === "node") return sel.id in s.ws.nodes;
+	return sel.linkIds.some((id) => id in s.ws.links);
+}
+
 export function togglePanel(): void {
 	setState((s) => ({ panelOpen: !s.panelOpen }));
 }

@@ -18,6 +18,7 @@ import {
 	cancelLinking,
 	switchWorkspace,
 	toggleChrome,
+	hasSelection,
 	togglePanel,
 	undo,
 	useStore,
@@ -233,7 +234,8 @@ const SHORTCUTS: [string[], string][] = [
 ];
 
 export function TopBar() {
-	const panelOpen = useStore((s) => s.panelOpen);
+	const selected = useStore(hasSelection);
+	const panelOpen = useStore((s) => s.panelOpen) && selected;
 	const canUndo = useStore((s) => s.past.length > 0);
 	const canRedo = useStore((s) => s.future.length > 0);
 	const linking = useStore((s) => s.linking !== null);
@@ -323,7 +325,12 @@ export function TopBar() {
 				class={`btn ic${panelOpen ? " on" : ""}`}
 				aria-label={panelOpen ? "Hide side panel" : "Show side panel"}
 				aria-pressed={panelOpen}
-				title="Toggle side panel (\)"
+				title={
+					selected
+						? "Toggle side panel (\\)"
+						: "Select a node or link to see its details"
+				}
+				disabled={!selected}
 				onClick={togglePanel}
 			>
 				<Icon name="panel" />
