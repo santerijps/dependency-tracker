@@ -1,5 +1,6 @@
 import { ancestors, childrenOf, type GraphIndex } from "./graph";
 import { applyRules } from "./rules";
+import { statusType } from "./schema";
 import type {
 	EnumOption,
 	GraphNode,
@@ -64,12 +65,12 @@ export function worst(states: Iterable<LinkState>): LinkState {
 	return out;
 }
 
-/** The selected option of the node's status property, if its type has one. */
+/** The selected option of the node's status property, if one of its types has one. */
 export function statusOption(
 	ws: Workspace,
 	node: GraphNode,
 ): EnumOption | undefined {
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const type = statusType(ws, node);
 	if (!type?.statusPropertyId) return undefined;
 	const prop = type.properties.find((p) => p.id === type.statusPropertyId);
 	const value = node.values[type.statusPropertyId];

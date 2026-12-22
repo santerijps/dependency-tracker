@@ -36,6 +36,8 @@ interface FieldProps {
 	isStatus: boolean;
 	/** For the status property: options that can't be chosen now, and why. */
 	statusLimits?: { disabled: string[]; note?: string };
+	/** Something to know about the property on this node. */
+	hint?: string;
 	onCommit: (value: PropertyValue | undefined) => void;
 }
 
@@ -179,6 +181,7 @@ function EnumField({
 	value,
 	isStatus,
 	statusLimits,
+	hint,
 	onCommit,
 }: FieldProps) {
 	const options = prop.options ?? [];
@@ -194,7 +197,10 @@ function EnumField({
 				value={typeof value === "string" ? value : ""}
 				aria-invalid={problem ? true : undefined}
 				aria-describedby={
-					[problem && errId, statusLimits?.note && `${uid}-note`]
+					[
+						problem && errId,
+						(statusLimits?.note || hint) && `${uid}-note`,
+					]
 						.filter(Boolean)
 						.join(" ") || undefined
 				}
@@ -222,6 +228,10 @@ function EnumField({
 			{statusLimits?.note ? (
 				<span class="hint-t warn-t" id={`${uid}-note`}>
 					{statusLimits.note}
+				</span>
+			) : hint ? (
+				<span class="hint-t" id={`${uid}-note`}>
+					{hint}
 				</span>
 			) : (
 				isStatus &&

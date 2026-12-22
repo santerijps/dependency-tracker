@@ -391,6 +391,16 @@ button {
 	text-overflow: ellipsis;
 }
 
+.chip.multi {
+	display: inline-flex;
+	gap: 4px;
+}
+
+.chip.multi > span:first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .bar {
 	flex: 1;
 	height: 6px;
@@ -1730,7 +1740,9 @@ kbd {
 	margin-left: -3px;
 }
 
-.field-label .tag {
+.field-label .tag,
+.node-types .tag,
+.tl .tag {
 	font-style: normal;
 	font-size: 11.5px;
 	color: var(--mut);
@@ -1774,6 +1786,37 @@ fieldset.field legend {
 
 select.input {
 	cursor: pointer;
+}
+
+.node-types {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--soft);
+	border-radius: 8px;
+}
+
+.node-types li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 36px;
+	padding: 2px 4px 2px 10px;
+}
+
+.node-types li + li {
+	border-top: 1px solid var(--soft);
+}
+
+.nt-name {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-size: 14px;
+}
+
+.node-types .tag {
+	flex: none;
 }
 
 .input-row {
@@ -1973,6 +2016,17 @@ select.input {
 	justify-content: space-between;
 	align-items: end;
 	gap: 12px;
+}
+
+.type-default {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+}
+
+.type-default .muted {
+	font-size: 13px;
 }
 
 .pt-wrap {
@@ -2209,6 +2263,13 @@ table.pt {
 
 .peek-desc {
 	margin: 0 0 8px;
+	color: var(--mut);
+}
+
+.peek h4 {
+	margin: 10px 0 4px;
+	font-size: 12.5px;
+	font-weight: 600;
 	color: var(--mut);
 }
 

@@ -49,7 +49,7 @@ describe("checking a workspace file", () => {
 			checkWorkspaceFile(
 				'{"format":"dependency-tracker","workspace":{"nodes":[]}}',
 			).problems[0]?.text,
-		).toContain("version must be 1");
+		).toContain("version must be 2");
 		const noId = check((ws) => delete ws.nodes.web.id);
 		expect(noId.ws).toBeUndefined();
 		expect(noId.problems[0]?.text).toContain("Needs an id");
@@ -67,7 +67,7 @@ describe("checking a workspace file", () => {
 			"top level",
 		);
 		expectOnly((ws) => (ws.nodes.web.parentId = "guest"), "form a loop");
-		expect(found((ws) => (ws.nodes.web.typeId = "nope"))[0]).toContain(
+		expect(found((ws) => (ws.nodes.web.typeIds = ["nope"]))[0]).toContain(
 			'Its type "nope" doesn’t exist',
 		);
 	});

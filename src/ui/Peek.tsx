@@ -1,6 +1,6 @@
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { nodeIssues } from "../model/schema";
+import { nodeIssues, nodeTypes, statusType } from "../model/schema";
 import { showPeek, useStore } from "../state/store";
 import { formatValue } from "./format";
 import { Icon } from "./icons";
@@ -32,9 +32,9 @@ export function Peek() {
 	if (!peek) return null;
 	const node = ws.nodes[peek.id];
 	if (!node) return null;
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const types = nodeTypes(ws, node);
+	const status = statusType(ws, node);
 	const issues = nodeIssues(ws, node);
-	const props = type?.properties ?? [];
 	return (
 		<div
 			ref={ref}
@@ -52,7 +52,10 @@ export function Peek() {
 					{node.name || "Untitled"}
 					<span>
 						{" "}
-						· {type ? type.name || "Untitled type" : "Base node"}
+						·{" "}
+						{types
+							.map((t) => t.name || "Untitled type")
+							.join(", ") || "Base node"}
 					</span>
 				</h3>
 				{peek.pinned && (
@@ -67,29 +70,41 @@ export function Peek() {
 				)}
 			</div>
 			{node.description && <p class="peek-desc">{node.description}</p>}
-			{props.length > 0 ? (
-				<dl class="props wide">
-					{props.map((p) => (
-						<Fragment key={p.id}>
-							<dt>{p.name || "Unnamed"}</dt>
-							<dd class={issues[p.id] ? "bad" : undefined}>
-								{formatValue(p, node.values[p.id]) || (
-									<span class="muted">—</span>
-								)}
-								{issues[p.id] && (
-									<small>
-										<Icon name="warn" />
-										{issues[p.id]}
-									</small>
-								)}
-							</dd>
-						</Fragment>
-					))}
-				</dl>
+			{types.some((t) => t.properties.length > 0) ? (
+				types.map((type) => (
+					<Fragment key={type.id}>
+						{types.length > 1 && type.properties.length > 0 && (
+							<h4>
+								{type.name || "Untitled type"}
+								{type === status && " · status"}
+							</h4>
+						)}
+						<dl class="props wide">
+							{type.properties.map((p) => (
+								<Fragment key={p.id}>
+									<dt>{p.name || "Unnamed"}</dt>
+									<dd
+										class={issues[p.id] ? "bad" : undefined}
+									>
+										{formatValue(p, node.values[p.id]) || (
+											<span class="muted">—</span>
+										)}
+										{issues[p.id] && (
+											<small>
+												<Icon name="warn" />
+												{issues[p.id]}
+											</small>
+										)}
+									</dd>
+								</Fragment>
+							))}
+						</dl>
+					</Fragment>
+				))
 			) : (
 				<p class="muted">
-					{type
-						? "This type has no properties."
+					{types.length
+						? "Its types have no properties."
 						: "No properties: base node."}
 				</p>
 			)}

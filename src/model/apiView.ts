@@ -1,4 +1,5 @@
-import type { GraphNode, JsonValue, Workspace } from "./types";
+import { nodeTypes } from "./schema";
+import type { GraphNode, JsonValue, NodeType, Workspace } from "./types";
 
 type JsonObject = { [key: string]: JsonValue };
 
@@ -335,8 +336,15 @@ export function endpointView(
 	ws: Workspace,
 	node: GraphNode,
 ): EndpointView | undefined {
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
-	if (!type) return undefined;
+	for (const type of nodeTypes(ws, node)) {
+		const view = typeView(type, node);
+		if (view) return view;
+	}
+	return undefined;
+}
+
+/** What the properties of one of the node's types say about an endpoint. */
+function typeView(type: NodeType, node: GraphNode): EndpointView | undefined {
 	const prop = (name: string) =>
 		type.properties.find((p) => p.name.trim().toLowerCase() === name);
 	const [parameters, request, responses] = SCHEMA_FIELDS.map((name) => {

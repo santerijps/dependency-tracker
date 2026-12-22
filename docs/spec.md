@@ -18,7 +18,7 @@ and one click on any link shows the exact chain of dependencies behind it.
 | Concept         | Meaning                                                                      |
 | --------------- | ---------------------------------------------------------------------------- |
 | Workspace       | An independent graph: its own nodes, links and node types.                   |
-| Node            | Has an optional name and description. Optionally has a type.                 |
+| Node            | Has an optional name and description, and any number of types, in order.     |
 | Node type       | Name + list of property definitions. Untyped nodes are "base nodes".         |
 | `has` link      | Parent → child. A node has at most one parent.                               |
 | `requires` link | Dependent → dependency. Carries an optional "needs" note and optional rules. |
@@ -65,7 +65,17 @@ and one click on any link shows the exact chain of dependencies behind it.
   JSON schema.
 - Per property: name, kind, required, "always show", kind-specific settings (enum options,
   number min/max, etc.).
-- Node forms are generated from the type and validated live; invalid values are shown inline
+- A node can have several types and then has the properties of all of them. The order matters, most
+  specific first: the first type names the node (`Service +1`), and the first with a status property gives
+  it its status. Another type's status is then an ordinary property, and the form says so.
+- Properties of the same name in two types stay separate. Forms group them by type; elsewhere they are
+  shown as `Tracked: Owner`.
+- Removing a type from a node, or deleting the type, clears only that type's values (with undo).
+- **Default types:** a type marked "Add to new nodes" is given to every node the user creates. Turning it on
+  or off changes no existing node; a button adds the type to those without it. Imports don't get
+  default types. A type added by hand goes before the default ones.
+- Types don't contain other types.
+- Node forms are generated from the types and validated live; invalid values are shown inline
   and cannot be saved.
 - Changing a type after nodes use it: values that no longer fit are kept and flagged as invalid
   on the node until fixed. Removing a property removes its values (with undo).
@@ -82,8 +92,11 @@ works now. Change it together with the code (`src/model/status.ts`, `rules.ts`, 
 - A node can't require itself, and a second link from the same dependent to the
   same dependency can't be created. Refining a link doesn't check for that second link.
 - Deleting a node deletes everything inside it and every link from or to any of those nodes.
-- Changing a node's type clears its property values. Deleting a type turns its nodes into base nodes and
-  clears their values.
+- A node has any number of types, in order, and the properties of all of them. Without a type it is a base
+  node. Adding a type keeps all values and puts it before the default types; a default type goes last.
+- Removing a type from a node, or deleting the type, clears only the values of that type's properties.
+- A node the user creates starts with the default types, those marked "Add to new nodes". Imported nodes
+  don't get them.
 - A value that doesn't fit its property (wrong kind, out of range, not an option, or missing though
   required) puts a warning tag on the node. It has no effect on progress or blocking.
 
@@ -95,8 +108,11 @@ works now. Change it together with the code (`src/model/status.ts`, `rules.ts`, 
 - The meaning, not the label, decides everything below. In the type editor the meaning follows common
   names ("Done", "In progress", "To do") until the user picks another. Other new options start without a
   meaning. An option with a name like "Done" that counts as not done gets a warning.
-- A node **has a status** when its type has a status property and the node's selected option has a
-  meaning. A base node, an empty status and an option without a meaning all count as no status.
+- Only one type gives a node its status: the first of its types that has a status property. The status
+  properties of its other types are ordinary properties, even while the first one is empty. Putting another
+  type first can therefore change the status.
+- A node **has a status** when that property's selected option has a meaning. A node whose types have no
+  status property, an empty status and an option without a meaning all count as no status.
 
 #### Progress
 
@@ -188,7 +204,7 @@ How much of the remaining work nothing blocks right now. The first that applies 
 - A condition is a group in which all (AND) or any (OR) of the items must hold. Items are clauses and
   nested groups.
 - Clause: `target.<property> <operator> <value>`. The target is the dependency. The value is fixed or a
-  property of the dependent node (e.g. `target.version ≥ dependent.minVersion`).
+  property of the dependent node; on both sides, the properties of all the node's types can be used (e.g. `target.version ≥ dependent.minVersion`).
 - Operators by property kind; "is empty" and "is set" work on every kind:
 
 | Kind         | Other operators                                 |
@@ -212,6 +228,8 @@ How much of the remaining work nothing blocks right now. The first that applies 
 
 - Create, rename, duplicate, delete, switch.
 - Export one workspace to a JSON file; import a JSON file as a new workspace.
+- Property ids are unique in a workspace. An import, or opening an older workspace, renames those that
+  several types share, along with the values and rules that use them.
 - An import first lists everything it would drop, change or hide, and what is probably unintended. The
   user can copy the list, cancel, or import anyway. A file without problems is imported at once.
 - **Copy instructions for AI** copies [a guide](agent-guide.md) that lets any AI agent write a workspace
