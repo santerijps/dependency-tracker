@@ -2785,3 +2785,392 @@ pre.code .bad {
 	height: 13px;
 	vertical-align: -2px;
 }
+
+/* ---------- endpoint spec ---------- */
+
+.ep-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.panel-head .ep-title {
+	margin-top: 6px;
+}
+
+.ep-verb {
+	flex: none;
+	padding: 0 7px;
+	border-radius: 5px;
+	background: var(--ink);
+	color: var(--card);
+	font: 600 12px/22px var(--mono);
+}
+
+.ep-path {
+	font: 600 15px/24px var(--mono);
+	overflow-wrap: anywhere;
+}
+
+.ep-path b {
+	font-weight: inherit;
+	color: var(--acc);
+}
+
+.panel-head .close + .close {
+	margin-left: 0;
+}
+
+.panel .tabs {
+	padding-inline: 6px;
+}
+
+.spec {
+	display: flex;
+	flex-direction: column;
+	gap: 28px;
+}
+
+.spec-side {
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.spec-res {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.spec-h {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+}
+
+.spec-h h3 {
+	margin: 0;
+	font-size: 17px;
+	line-height: 24px;
+	font-weight: 600;
+	color: var(--ink);
+}
+
+.spec-status {
+	padding: 0 8px;
+	border-radius: 6px;
+	background: var(--metbg);
+	color: var(--met);
+	font: 600 13.5px/24px var(--mono);
+}
+
+.spec h4 {
+	margin: 0;
+	font-size: 14px;
+	line-height: 20px;
+	font-weight: 600;
+}
+
+.spec-group-h {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 30px;
+	border-bottom: 1px solid var(--line);
+}
+
+.spec-group-h span {
+	font-size: 13px;
+	color: var(--mut);
+}
+
+.spec-group-h .btn {
+	margin-left: auto;
+	color: var(--acc);
+}
+
+.spec-body-about {
+	padding-block: 8px;
+}
+
+.sfs {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+/* One field: name and type on a line, the rest below. */
+.sf {
+	--step: 16px;
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 0 12px;
+	padding: 8px 0 8px calc(var(--depth) * var(--step));
+	border-bottom: 1px solid var(--soft);
+	font-size: 13.5px;
+	line-height: 20px;
+	/* A guide line for each object around the field. */
+	background: repeating-linear-gradient(
+			to right,
+			transparent 0 4px,
+			var(--line) 4px 5px,
+			transparent 5px var(--step)
+		)
+		0 0 / calc(var(--depth) * var(--step)) 100% no-repeat;
+}
+
+.sf-name {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 8px;
+}
+
+.sf-name code {
+	font: 600 13px/20px var(--mono);
+	overflow-wrap: anywhere;
+}
+
+.sf-mark {
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--mut);
+}
+
+.sf-mark.required {
+	color: var(--acc);
+}
+
+.sf-type {
+	max-width: 180px;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
+.sf-type span {
+	white-space: nowrap;
+}
+
+.sf-about {
+	grid-column: 1 / -1;
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--mut);
+	overflow-wrap: anywhere;
+}
+
+.sf-about p {
+	margin: 0;
+}
+
+.sf-options {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding-block: 1px;
+}
+
+.sf-about p + .sf-options {
+	margin-top: 4px;
+}
+
+.sf-options code {
+	padding: 0 6px;
+	border-radius: 5px;
+	background: var(--sunk);
+	color: var(--ink);
+	font: 12px/18px var(--mono);
+}
+
+.sf-fold {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 24px;
+	margin: -2px 0 -2px -3px;
+	padding: 0 6px 0 0;
+	border: 0;
+	border-radius: 5px;
+	background: none;
+	text-align: left;
+	cursor: pointer;
+}
+
+.sf-fold:hover {
+	background: var(--sunk);
+}
+
+.sf-fold .icon,
+.spec-err summary .icon {
+	width: 16px;
+	height: 16px;
+	color: var(--mut);
+}
+
+.sf-fold[aria-expanded="true"] .icon,
+.spec-err[open] > summary .icon {
+	transform: rotate(90deg);
+}
+
+.spec-errs {
+	margin-top: 6px;
+}
+
+.spec-errs > h4 {
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--line);
+	color: var(--mut);
+}
+
+.spec-err {
+	border-bottom: 1px solid var(--soft);
+}
+
+.spec-err summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	list-style: none;
+	cursor: pointer;
+	color: var(--mut);
+}
+
+.spec-err summary::-webkit-details-marker {
+	display: none;
+}
+
+.spec-err summary code {
+	flex: none;
+	font: 600 13.5px/20px var(--mono);
+	color: var(--ink);
+}
+
+.spec-err > :not(summary) {
+	margin: 0 0 12px 26px;
+}
+
+/* Room for three columns: name, type, description. */
+@container (min-width: 480px) {
+	.sf {
+		--step: 20px;
+		grid-template-columns: 36% 27% 1fr;
+		gap: 0;
+		padding-block: 10px;
+		padding-left: 0;
+		font-size: 14px;
+	}
+
+	.sf-name {
+		padding: 0 12px 0 calc(var(--depth) * var(--step));
+	}
+
+	.sf-name code {
+		font-size: 13.5px;
+	}
+
+	.sf-type {
+		max-width: none;
+		padding-right: 12px;
+		text-align: left;
+	}
+
+	.sf-about {
+		grid-column: 3;
+		font-size: 14px;
+		line-height: 20px;
+	}
+
+	.spec-body-about {
+		padding-block: 10px;
+	}
+}
+
+.modal.spec-full {
+	width: min(1360px, calc(100vw - 48px));
+	max-width: none;
+	height: calc(100vh - 48px);
+	max-height: none;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.modal.spec-full:not([open]) {
+	display: none;
+}
+
+.spec-top {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 16px 24px;
+	border-bottom: 1px solid var(--line);
+	flex: none;
+}
+
+.spec-top-main {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.spec-top .btn {
+	flex: none;
+}
+
+.spec-top h2,
+.spec-top p {
+	margin: 0;
+}
+
+.spec-top p {
+	font-size: 15px;
+}
+
+.spec-top .ep-path {
+	font-size: 21px;
+	line-height: 28px;
+}
+
+.spec-top .ep-verb {
+	font-size: 14px;
+	line-height: 26px;
+}
+
+.spec-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 20px 24px 32px;
+	background: var(--cv);
+}
+
+.spec-scroll:focus-visible {
+	outline-offset: -3px;
+}
+
+.spec-scroll .spec {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 20px;
+}
+
+.spec-scroll .spec-side {
+	flex: 1 1 460px;
+	padding: 18px 22px 22px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--card);
+}
+
+.spec-scroll .spec-h h3 {
+	font-size: 19px;
+}

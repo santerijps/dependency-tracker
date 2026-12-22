@@ -123,6 +123,17 @@ and one click on any link shows the exact chain of dependencies behind it.
   request schema and response schemas (JSON schema properties). Internal `$ref`s are resolved.
 - Re-importing into an existing API node merges operations by method + path.
 
+### Endpoint view
+
+- A node with a parameters, request or response schema opens on a readable Spec tab in the side
+  panel; its Edit tab has the usual form. A full view shows request and response side by side.
+- Parameters are grouped by place (path, query, headers, cookies). Each field shows its name, type
+  in plain words, description, limits and allowed values. Required request fields and optional
+  response fields are marked.
+- Success responses come first; errors follow, closed until opened.
+- Two levels of nesting are open. Deeper objects are folded, unless they have at most three simple
+  fields. "Expand all" opens the rest. An object that contains itself stops at the repeat.
+
 ### UI
 
 - First-class desktop and tablet layouts. Side panels and toolbar can be hidden.

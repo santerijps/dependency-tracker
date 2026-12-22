@@ -25,6 +25,7 @@ import {
 } from "../state/store";
 import { Icon } from "./icons";
 import { OpenApiDialog } from "./OpenApiDialog";
+import { SpecDialog } from "./SpecView";
 import { Palette } from "./Palette";
 import { TypeEditor } from "./TypeEditor";
 
@@ -525,6 +526,8 @@ export function Dialogs() {
 			return <Palette />;
 		case "openapi":
 			return <OpenApiDialog targetId={dialog.targetId} />;
+		case "endpoint":
+			return <SpecDialog id={dialog.id} />;
 		case "shortcuts":
 			return (
 				<Modal
