@@ -2606,6 +2606,33 @@ table.pt {
 	flex: 1;
 }
 
+.problems {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	font-size: 13.5px;
+}
+
+.problems li {
+	display: flex;
+	gap: 8px;
+	padding: 8px 0;
+	border-top: 1px solid var(--soft);
+}
+
+.problems .state-ic {
+	flex: none;
+}
+
+.problems li > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.problems b {
+	display: block;
+}
+
 .drop {
 	display: flex;
 	align-items: center;

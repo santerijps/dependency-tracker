@@ -104,6 +104,10 @@ and one click on any link shows the exact chain of dependencies behind it.
 
 - Create, rename, duplicate, delete, switch.
 - Export one workspace to a JSON file; import a JSON file as a new workspace.
+- An import first lists everything it would drop, change or hide, and what is probably unintended. The
+  user can copy the list, cancel, or import anyway. A file without problems is imported at once.
+- **Copy instructions for AI** copies [a guide](agent-guide.md) that lets any AI agent write a workspace
+  file. The same check runs from the command line.
 
 ### Search
 

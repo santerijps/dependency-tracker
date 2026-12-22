@@ -8,11 +8,9 @@ import {
 	emptyWorkspace,
 	subtree,
 } from "../model/edit";
-import {
-	FileError,
-	parseWorkspaceFile,
-	serializeWorkspace,
-} from "../model/file";
+import agentGuide from "../../docs/agent-guide.md" with { type: "text" };
+import { checkWorkspaceFile, type FileCheck } from "../model/check";
+import { serializeWorkspace } from "../model/file";
 import {
 	ancestors,
 	childrenOf,
@@ -45,6 +43,7 @@ export type Dialog =
 	| { kind: "message"; title: string; text: string }
 	| { kind: "types"; typeId?: string }
 	| { kind: "search" }
+	| { kind: "importReport"; fileName: string; check: FileCheck }
 	| { kind: "openapi"; targetId?: string }
 	| { kind: "endpoint"; id: string }
 	| { kind: "shortcuts" }
@@ -379,24 +378,48 @@ export function exportCurrent(): void {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Imports a file without problems at once; otherwise shows them first. */
 export async function importFile(file: File): Promise<void> {
+	let text: string;
 	try {
-		const ws = parseWorkspaceFile(await file.text());
-		if (state.workspaces.some((w) => w.name === ws.name))
-			ws.name = `${ws.name} (imported)`;
-		await createWorkspace(ws);
-		showToast(`Imported “${ws.name}”`);
-	} catch (e) {
+		text = await file.text();
+	} catch {
 		setState({
 			dialog: {
 				kind: "message",
 				title: "Couldn’t import this file",
-				text:
-					e instanceof FileError
-						? `${e.message} Nothing was imported.`
-						: "The file couldn’t be read. Nothing was imported.",
+				text: "The file couldn’t be read. Nothing was imported.",
 			},
 		});
+		return;
+	}
+	const check = checkWorkspaceFile(text);
+	if (check.ws && !check.problems.length) await importWorkspace(check.ws);
+	else
+		setState({
+			dialog: { kind: "importReport", fileName: file.name, check },
+		});
+}
+
+export async function importWorkspace(ws: Workspace): Promise<void> {
+	const name = state.workspaces.some((w) => w.name === ws.name)
+		? `${ws.name} (imported)`
+		: ws.name;
+	await createWorkspace({ ...ws, name });
+	showToast(`Imported “${name}”`);
+}
+
+/** Copies the guide that lets an AI agent write a workspace file. */
+export async function copyAgentGuide(): Promise<void> {
+	const app = new URL(".", location.href).href;
+	const text = `${agentGuide}
+The app is hosted at ${app} and the checker at ${app}check-workspace.mjs
+`;
+	try {
+		await navigator.clipboard.writeText(text);
+		showToast("Copied. Paste it to your AI agent.");
+	} catch {
+		showToast("The browser didn’t allow copying.");
 	}
 }
 

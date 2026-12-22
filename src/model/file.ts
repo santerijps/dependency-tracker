@@ -38,7 +38,7 @@ export function serializeWorkspace(ws: Workspace): string {
 /** Thrown with a message that can be shown to the user as is. */
 export class FileError extends Error {}
 
-const KINDS: readonly PropertyKind[] = [
+export const KINDS: readonly PropertyKind[] = [
 	"text",
 	"longText",
 	"number",
@@ -49,7 +49,11 @@ const KINDS: readonly PropertyKind[] = [
 	"url",
 	"jsonSchema",
 ];
-const MEANINGS: readonly StatusMeaning[] = ["done", "partial", "notDone"];
+export const MEANINGS: readonly StatusMeaning[] = [
+	"done",
+	"partial",
+	"notDone",
+];
 
 type Obj = Record<string, unknown>;
 
@@ -159,7 +163,7 @@ const OPERATORS: readonly Operator[] = [
 	"empty",
 	"set",
 ];
-const OUTCOMES: readonly RuleOutcome[] = ["met", "warning", "blocked"];
+export const OUTCOMES: readonly RuleOutcome[] = ["met", "warning", "blocked"];
 
 function parseOperand(o: unknown): Operand {
 	if (isObj(o) && o.from === "dependent")
@@ -247,7 +251,9 @@ export function parseWorkspaceFile(text: string): Workspace {
 		throw new FileError(
 			"This isn’t a Dependency Tracker workspace export.",
 		);
-	if (typeof data.version !== "number" || data.version > FILE_VERSION)
+	if (typeof data.version !== "number")
+		throw new FileError(`The file’s version must be ${FILE_VERSION}.`);
+	if (data.version > FILE_VERSION)
 		throw new FileError(
 			"This file was made by a newer version of the app.",
 		);

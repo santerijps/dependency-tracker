@@ -2,6 +2,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { subtree } from "../model/edit";
 import {
+	copyAgentGuide,
 	createNode,
 	deleteCurrent,
 	duplicateCurrent,
@@ -24,6 +25,7 @@ import {
 	useStore,
 } from "../state/store";
 import { Icon } from "./icons";
+import { ImportReport } from "./ImportReport";
 import { OpenApiDialog } from "./OpenApiDialog";
 import { SpecDialog } from "./SpecView";
 import { Palette } from "./Palette";
@@ -196,6 +198,14 @@ function WorkspaceMenu() {
 					>
 						<Icon name="api" />
 						Import OpenAPI spec…
+					</button>
+					<button
+						type="button"
+						class="mi"
+						onClick={run(() => void copyAgentGuide())}
+					>
+						<Icon name="copy" />
+						Copy instructions for AI
 					</button>
 					<div class="menu-sep" />
 					<button
@@ -524,6 +534,10 @@ export function Dialogs() {
 			return <TypeEditor initial={dialog.typeId} />;
 		case "search":
 			return <Palette />;
+		case "importReport":
+			return (
+				<ImportReport fileName={dialog.fileName} check={dialog.check} />
+			);
 		case "openapi":
 			return <OpenApiDialog targetId={dialog.targetId} />;
 		case "endpoint":
