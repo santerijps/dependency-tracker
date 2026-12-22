@@ -35,9 +35,18 @@ function cardProps(
 /** Text width inside a card, with some slack for rounding. */
 const CARD_TEXT = CARD_WIDTH - 30;
 
+/** Without a type there is nothing to show above the name, so that row is left out. */
+function isBare(ws: Workspace, node: GraphNode): boolean {
+	return !node.typeId || !ws.types[node.typeId];
+}
+
+/** Room the info button takes beside the name when there is no row above it. */
+const INFO_WIDTH = 28;
+
 /** Lines a card gives its name: a long one wraps once, then gets cut off. */
-function nameLines(node: GraphNode): number {
-	return textWidth(node.name || "Untitled", `600 15px ${SANS}`) > CARD_TEXT
+function nameLines(ws: Workspace, node: GraphNode): number {
+	const room = CARD_TEXT - (isBare(ws, node) ? INFO_WIDTH : 0);
+	return textWidth(node.name || "Untitled", `600 15px ${SANS}`) > room
 		? 2
 		: 1;
 }
@@ -105,10 +114,11 @@ export function cardSize(
 	return {
 		width: CARD_WIDTH,
 		height:
-			96 +
+			(isBare(ws, node) ? 70 : 96) +
 			(statusBelow(ws, node) ? 28 : 0) +
-			(nameLines(node) - 1) * 20 +
-			(footRows - 1) * 24 +
+			(nameLines(ws, node) - 1) * 20 +
+			// An empty foot is hidden, and the gap above it with it.
+			(footRows ? (footRows - 1) * 24 : -28) +
 			(lines ? 4 + lines * 17 : 0) +
 			(rows.length ? 4 + rows.length * 18 : 0),
 	};
@@ -189,8 +199,11 @@ const CELL_MAX = 380;
 /** Left and right padding of a cell, with some slack for rounding. */
 const CELL_PADDING = 40;
 
-function cellNameWidth(node: GraphNode): number {
-	return textWidth(node.name || "Untitled", `600 13.5px ${SANS}`);
+function cellNameWidth(ws: Workspace, node: GraphNode): number {
+	return (
+		textWidth(node.name || "Untitled", `600 13.5px ${SANS}`) +
+		(isBare(ws, node) ? INFO_WIDTH : 0)
+	);
 }
 
 /** Always-shown values, less those already in the name, as in "GET /path". */
@@ -210,7 +223,7 @@ export function cellWidth(ws: Workspace, id: string): number {
 		(ev.completion.has(id) ? 86 : 0) +
 		(ready ? textWidth(ready, `600 12.5px ${SANS}`) : 0);
 	const width = Math.max(
-		cellNameWidth(node),
+		cellNameWidth(ws, node),
 		headWidth(ws, node),
 		facts,
 	) + CELL_PADDING;
@@ -222,13 +235,14 @@ export function cellHeight(ws: Workspace, id: string, width: number): number {
 	const node = ws.nodes[id];
 	if (!node) return 0;
 	const { ev } = derive(ws);
-	const lines = cellNameWidth(node) + CELL_PADDING > width ? 2 : 1;
+	const lines = cellNameWidth(ws, node) + CELL_PADDING > width ? 2 : 1;
 	const rows = cellRowsOf(ws, node).length;
 	const own = hasOwnLine(ev, id);
 	const under =
 		Number(!!node.description || (!own && ev.completion.has(id))) +
 		Number(own);
-	return 45 + lines * 18 + under * 21 + (rows ? 4 + rows * 18 : 0);
+	const base = isBare(ws, node) ? 20 : 45;
+	return base + lines * 18 + under * 21 + (rows ? 4 + rows * 18 : 0);
 }
 
 /** Facts about requirements get a line of their own in a cell, under its description. */
@@ -428,17 +442,25 @@ export function CardNode({ id }: NodeProps) {
 	return (
 		<div class={`card${blocked ? " blk" : ""}`} {...peekHandlers(id)}>
 			<Handles />
-			<div class="card-head">
-				{type && <span class="chip">{type.name}</span>}
-				<span class="grow" />
-				{!below && status}
-				<BadTag count={bad} />
-				<PeekButton id={id} name={node.name} />
-			</div>
+			{type && (
+				<div class="card-head">
+					<span class="chip">{type.name}</span>
+					<span class="grow" />
+					{!below && status}
+					<BadTag count={bad} />
+					<PeekButton id={id} name={node.name} />
+				</div>
+			)}
 			{below && <div class="card-status">{status}</div>}
-			<b class="card-name" style={{ WebkitLineClamp: nameLines(node) }}>
-				{node.name || "Untitled"}
-			</b>
+			<div class="name-row">
+				<b
+					class="card-name"
+					style={{ WebkitLineClamp: nameLines(ws, node) }}
+				>
+					{node.name || "Untitled"}
+				</b>
+				{!type && <PeekButton id={id} name={node.name} />}
+			</div>
 			{node.description && (
 				<p
 					class="card-desc"
@@ -548,14 +570,19 @@ export function CellNode({ id, data }: NodeProps) {
 			{...peekHandlers(id)}
 		>
 			<Handles />
-			<div class="card-head">
-				{type && <span class="chip">{type.name}</span>}
-				<PeekButton id={id} name={node.name} />
-				<span class="grow" />
-				<BadTag count={bad} />
-				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
+			{type && (
+				<div class="card-head">
+					<span class="chip">{type.name}</span>
+					<PeekButton id={id} name={node.name} />
+					<span class="grow" />
+					<BadTag count={bad} />
+					<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
+				</div>
+			)}
+			<div class="name-row">
+				<b class="cell-name">{breakable(node.name || "Untitled")}</b>
+				{!type && <PeekButton id={id} name={node.name} />}
 			</div>
-			<b class="cell-name">{breakable(node.name || "Untitled")}</b>
 			{(node.description || (!own && done !== undefined)) && (
 				<div class="cell-line">
 					<span class="cell-desc">{node.description}</span>

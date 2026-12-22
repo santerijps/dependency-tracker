@@ -40,6 +40,7 @@ and one click on any link shows the exact chain of dependencies behind it.
   so links don't cross its neighbours. Children that link to each other are cards, with room for the links.
 - Each node card shows: name, description, properties marked "always show", status, and
   how many of its requirements are ready (see below). A badge shows the child count when collapsed.
+- A node without a type has no row above its name.
 - Long content never leaves its node: a name wraps to two lines and is then cut off with an ellipsis (one
   line in a header), as are the type, status and values. The quick peek shows them in full.
   A card's status moves to a row of its own when it doesn't fit beside the type.

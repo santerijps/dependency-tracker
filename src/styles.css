@@ -525,6 +525,22 @@ button {
 	max-width: none;
 }
 
+/* Holds the info button too when there is no row above the name. */
+.name-row {
+	display: flex;
+	gap: 6px;
+	flex: none;
+}
+
+.name-row > b {
+	flex: 1;
+	min-width: 0;
+}
+
+.name-row > .info {
+	margin: -2px 0;
+}
+
 .card-name {
 	font-weight: 600;
 	font-size: 15px;
@@ -589,6 +605,10 @@ button {
 	grid-column: 1;
 	color: var(--mut);
 	font-size: 12px;
+}
+
+.card-foot:empty {
+	display: none;
 }
 
 .foot-line {
