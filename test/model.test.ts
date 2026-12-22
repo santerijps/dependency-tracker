@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	ancestors,
+	attachedEdges,
 	indexGraph,
 	isRough,
 	revealLinks,
@@ -88,6 +89,18 @@ describe("rolled-up edges", () => {
 		expect(
 			[...revealLinks(ws, new Set(), ["pay-card--payments"])].sort(),
 		).toEqual(["checkout", "web"]);
+	});
+
+	test("a node's links include those of everything inside it", () => {
+		const edges = visibleEdges(
+			ws,
+			new Set(visibleNodes(idx, new Set(["web", "checkout"]))),
+		);
+		expect([...attachedEdges(ws, edges, "checkout")]).toEqual([
+			"pay-card->payments",
+		]);
+		expect(attachedEdges(ws, edges, "web").size).toBe(2);
+		expect(attachedEdges(ws, edges, "guest").size).toBe(0);
 	});
 
 	test("ancestors are listed from the top", () => {

@@ -260,6 +260,10 @@ button {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+	.react-flow__edge-path.link {
+		transition: opacity 120ms;
+	}
+
 	.react-flow__node {
 		animation: appear 180ms ease-out;
 	}
@@ -324,6 +328,9 @@ button {
 	white-space: nowrap;
 	background: var(--soft);
 	color: var(--ink);
+}
+
+.react-flow__node .pill {
 	min-width: 0;
 }
 
@@ -933,12 +940,22 @@ button {
 	fill: var(--acc);
 }
 
+/*
+ * Labels take their own place among the layers (LAYER in Canvas.tsx): on top of
+ * closed nodes, under a raised link unless they are its own, and behind closed
+ * nodes when faded.
+ */
 .react-flow__edgelabel-renderer {
-	z-index: 1000;
+	z-index: auto;
+}
+
+.react-flow .react-flow__connectionline {
+	z-index: 4000;
 }
 
 .edge-label {
 	position: absolute;
+	z-index: 2500;
 	pointer-events: all;
 	display: inline-flex;
 	gap: 4px;
@@ -994,7 +1011,12 @@ button {
 	color: light-dark(#fff, #0d1530);
 }
 
+.edge-label.raised {
+	z-index: 3500;
+}
+
 .edge-label.dim {
+	z-index: 1500;
 	color: var(--mut);
 	border-color: var(--soft);
 	background: var(--sunk);
@@ -1023,6 +1045,7 @@ button {
 /* ---------- side panel ---------- */
 
 .panel {
+	overflow-wrap: anywhere;
 	width: 368px;
 	flex: none;
 	background: var(--card);
@@ -1227,10 +1250,13 @@ button {
 
 .list .pill {
 	margin-left: auto;
+	flex: none;
+	max-width: 60%;
 }
 
 .list-btn {
 	display: flex;
+	min-width: 0;
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0 8px;

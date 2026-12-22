@@ -54,6 +54,8 @@ and one click on any link shows the exact chain of dependencies behind it.
 - Selecting a link (explicit or rolled-up) opens the **path panel**, which lists every
   concrete underlying link as a path, e.g. `App 1 › Feature 1 › Story 1 → Service 1`, and
   highlights them on the canvas. **Reveal** expands only the ancestors needed to show them.
+- Links pass behind closed nodes and over open ones. Hovering or selecting a node brings the links of it
+  and anything inside it to the front and fades the rest; a node without links fades nothing.
 - **Rough links:** a `requires` link whose source or target has children is marked "rough, refine me".
   **Refine** moves that end down to a descendant. **Keep as is** clears the marker.
 

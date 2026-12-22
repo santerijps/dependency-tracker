@@ -13,7 +13,10 @@ import { Icon, STATE_ICON } from "./icons";
 
 export interface LinkEdgeData extends Record<string, unknown> {
 	edge: VisibleEdge;
+	/** On the selected link path. */
 	highlighted: boolean;
+	/** Drawn on top: highlighted, or a link of the node in focus. */
+	raised: boolean;
 	dimmed: boolean;
 }
 
@@ -45,7 +48,7 @@ export function LinkEdge(props: EdgeProps) {
 	const { ws, idx, ev } = useDerived();
 	const data = props.data as LinkEdgeData | undefined;
 	if (!data) return null;
-	const { edge, highlighted, dimmed } = data;
+	const { edge, highlighted, raised, dimmed } = data;
 	const [path, labelX, labelY] = getBezierPath(props);
 	const state: LinkState = worst(
 		edge.linkIds.map((id) => ev.links.get(id) ?? "unknown"),
@@ -73,7 +76,7 @@ export function LinkEdge(props: EdgeProps) {
 			<EdgeLabelRenderer>
 				<button
 					type="button"
-					class={`edge-label nodrag nopan ${cls}${highlighted ? " sel" : ""}${dimmed ? " dim" : ""}`}
+					class={`edge-label nodrag nopan ${cls}${highlighted ? " sel" : ""}${raised ? " raised" : ""}${dimmed ? " dim" : ""}`}
 					style={{
 						transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
 					}}
