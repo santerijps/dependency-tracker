@@ -8,7 +8,7 @@ import {
 	nodeIssues,
 	parseInput,
 	removeProperty,
-	setNodeType,
+	removeNodeType,
 	setValue,
 	updateProperty,
 	updateType,
@@ -47,7 +47,7 @@ function serviceWorkspace(): {
 	});
 	const [ws3, status] = addProperty(ws2, typeId, "enum");
 	const ws4 = updateType(ws3, typeId, { statusPropertyId: status });
-	const [ws, node] = addNode(ws4, { name: "Payments", typeId });
+	const [ws, node] = addNode(ws4, { name: "Payments", typeIds: [typeId] });
 	return { ws, typeId, sla, status, node };
 }
 
@@ -173,10 +173,10 @@ describe("types", () => {
 			sla,
 		]);
 		expect(moveProperty(ws, typeId, sla, -1)).toBe(ws);
-		const base = setNodeType(setValue(ws, node, sla, 5), node, undefined);
+		const base = removeNodeType(setValue(ws, node, sla, 5), node, typeId);
 		expect(base.nodes[node]?.values).toEqual({});
 		const gone = deleteType(setValue(ws, node, sla, 5), typeId);
 		expect(gone.types[typeId]).toBeUndefined();
-		expect(gone.nodes[node]?.typeId).toBeUndefined();
+		expect(gone.nodes[node]).toMatchObject({ typeIds: [], values: {} });
 	});
 });

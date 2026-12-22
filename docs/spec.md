@@ -18,7 +18,7 @@ and one click on any link shows the exact chain of dependencies behind it.
 | Concept         | Meaning                                                                      |
 | --------------- | ---------------------------------------------------------------------------- |
 | Workspace       | An independent graph: its own nodes, links and node types.                   |
-| Node            | Has an optional name and description. Optionally has a type.                 |
+| Node            | Has an optional name and description, and any number of types, in order.     |
 | Node type       | Name + list of property definitions. Untyped nodes are "base nodes".         |
 | `has` link      | Parent → child. A node has at most one parent.                               |
 | `requires` link | Dependent → dependency. Carries an optional "needs" note and optional rules. |
@@ -65,14 +65,24 @@ and one click on any link shows the exact chain of dependencies behind it.
   JSON schema.
 - Per property: name, kind, required, "always show", kind-specific settings (enum options,
   number min/max, etc.).
-- Node forms are generated from the type and validated live; invalid values are shown inline
+- A node can have several types and then has the properties of all of them. The order matters, most
+  specific first: the first type names the node (`Service +1`), and the first with a status property gives
+  it its status. Another type's status is then an ordinary property, and the form says so.
+- Properties of the same name in two types stay separate. Forms group them by type; elsewhere they are
+  shown as `Tracked: Owner`.
+- Removing a type from a node, or deleting the type, clears only that type's values (with undo).
+- **Default types:** a type marked "Add to new nodes" is given to every node the user creates. Turning it on
+  or off changes no existing node; a button adds the type to those without it. Imports don't get
+  default types. A type added by hand goes before the default ones.
+- Types don't contain other types.
+- Node forms are generated from the types and validated live; invalid values are shown inline
   and cannot be saved.
 - Changing a type after nodes use it: values that no longer fit are kept and flagged as invalid
   on the node until fixed. Removing a property removes its values (with undo).
 
 ### Status, blocking and workability
 
-- A type may mark one enum property as its **status property**. Each option maps to
+- A type may mark one enum property as its **status property**; the node's first type with one counts. Each option maps to
   `done`, `partial` or `not done`.
 - A `requires` link evaluates to **met**, **warning** or **blocked**:
     1. If the link has rules, the first matching rule decides; otherwise its fallback.
@@ -116,6 +126,8 @@ and one click on any link shows the exact chain of dependencies behind it.
 
 - Create, rename, duplicate, delete, switch.
 - Export one workspace to a JSON file; import a JSON file as a new workspace.
+- Property ids are unique in a workspace. An import, or opening an older workspace, renames those that
+  several types share, along with the values and rules that use them.
 - An import first lists everything it would drop, change or hide, and what is probably unintended. The
   user can copy the list, cancel, or import anyway. A file without problems is imported at once.
 - **Copy instructions for AI** copies [a guide](agent-guide.md) that lets any AI agent write a workspace

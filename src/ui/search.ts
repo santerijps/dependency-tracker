@@ -1,3 +1,4 @@
+import { nodeProperties, nodeTypes } from "../model/schema";
 import type { Workspace } from "../model/types";
 import { formatValue } from "./format";
 
@@ -59,7 +60,6 @@ export function searchNodes(ws: Workspace, query: string): SearchHit[] {
 			});
 			continue;
 		}
-		const type = node.typeId ? ws.types[node.typeId] : undefined;
 		let best: SearchHit | undefined;
 		const consider = (field: SearchHit["field"], raw: string) => {
 			const text = raw.replace(/\s+/g, " ");
@@ -75,11 +75,11 @@ export function searchNodes(ws: Workspace, query: string): SearchHit[] {
 			};
 		};
 		if (node.description) consider("description", node.description);
-		for (const prop of type?.properties ?? []) {
+		for (const prop of nodeProperties(ws, node)) {
 			const text = formatValue(prop, node.values[prop.id]);
 			if (text) consider({ property: prop.name }, text);
 		}
-		if (type) consider("type", type.name);
+		for (const type of nodeTypes(ws, node)) consider("type", type.name);
 		if (best) hits.push(best);
 	}
 	hits.sort(

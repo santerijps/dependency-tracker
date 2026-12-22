@@ -6,6 +6,7 @@ import {
 	KINDS,
 	addProperty,
 	addType,
+	addTypeToAll,
 	deleteType,
 	hasOptions,
 	moveProperty,
@@ -489,6 +490,7 @@ function TypeBody({ type }: { type: NodeType }) {
 		}
 	}, [focusId]);
 	const nodes = nodesOfType(ws, type.id);
+	const without = Object.keys(ws.nodes).length - nodes.length;
 	const flagged = nodes.filter(
 		(n) => Object.keys(nodeIssues(ws, n)).length > 0,
 	).length;
@@ -522,6 +524,42 @@ function TypeBody({ type }: { type: NodeType }) {
 					<Icon name="trash" />
 					Delete type
 				</button>
+			</div>
+			<div class="type-default">
+				<label class="check">
+					<input
+						type="checkbox"
+						checked={type.addToNew === true}
+						onChange={(e) =>
+							commit(
+								updateType(getState().ws, type.id, {
+									addToNew:
+										e.currentTarget.checked || undefined,
+								}),
+							)
+						}
+					/>
+					Add to new nodes
+				</label>
+				<span class="muted">
+					{type.addToNew
+						? "Every node you create starts with this type."
+						: "Make this one of the types every new node starts with."}
+				</span>
+				{type.addToNew && without > 0 && (
+					<button
+						type="button"
+						class="btn sm o"
+						onClick={() =>
+							commit(addTypeToAll(getState().ws, type.id))
+						}
+					>
+						<Icon name="plus" />
+						{without === 1
+							? "Add to the 1 node without it"
+							: `Add to the ${without} nodes without it`}
+					</button>
+				)}
 			</div>
 			{type.properties.length === 0 ? (
 				<p class="muted">
@@ -601,7 +639,7 @@ export function TypeEditor({ initial }: { initial?: string }) {
 	const current = (currentId && ws.types[currentId]) || types[0];
 	const counts = new Map<string, number>();
 	for (const n of Object.values(ws.nodes))
-		if (n.typeId) counts.set(n.typeId, (counts.get(n.typeId) ?? 0) + 1);
+		for (const id of n.typeIds) counts.set(id, (counts.get(id) ?? 0) + 1);
 	const ref = useRef<HTMLDialogElement>(null);
 	useEffect(() => {
 		const d = ref.current;
@@ -661,6 +699,7 @@ export function TypeEditor({ initial }: { initial?: string }) {
 							<span class="mi-text">
 								{t.name || "Untitled type"}
 							</span>
+							{t.addToNew && <em class="tag">new nodes</em>}
 							<small>{counts.get(t.id) ?? 0}</small>
 						</button>
 					))}
@@ -677,9 +716,9 @@ export function TypeEditor({ initial }: { initial?: string }) {
 						<h3>No types yet</h3>
 						<p class="muted">
 							A type is a kind of node, like “Service” or “Story”,
-							with the properties every node of that kind has.
-							Nodes without a type are base nodes: just a name and
-							a description.
+							with the properties every node of that kind has. A
+							node can have several. Nodes without a type are base
+							nodes: just a name and a description.
 						</p>
 						<button type="button" class="btn p" onClick={create}>
 							<Icon name="plus" />

@@ -1,5 +1,5 @@
 import { newId } from "./edit";
-import { isEmpty } from "./schema";
+import { isEmpty, nodeProperties } from "./schema";
 import type {
 	Clause,
 	Group,
@@ -173,9 +173,9 @@ export function targetProperty(
 	link: RequiresLink,
 	propertyId: string | undefined,
 ): PropertyDef | undefined {
-	const node = ws.nodes[link.to];
-	const type = node?.typeId ? ws.types[node.typeId] : undefined;
-	return type?.properties.find((p) => p.id === propertyId);
+	return nodeProperties(ws, ws.nodes[link.to]).find(
+		(p) => p.id === propertyId,
+	);
 }
 
 export function dependentProperty(
@@ -183,9 +183,9 @@ export function dependentProperty(
 	link: RequiresLink,
 	propertyId: string | undefined,
 ): PropertyDef | undefined {
-	const node = ws.nodes[link.from];
-	const type = node?.typeId ? ws.types[node.typeId] : undefined;
-	return type?.properties.find((p) => p.id === propertyId);
+	return nodeProperties(ws, ws.nodes[link.from]).find(
+		(p) => p.id === propertyId,
+	);
 }
 
 /** The right-hand side, or undefined when it is missing or unset. */

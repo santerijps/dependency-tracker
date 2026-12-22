@@ -1,13 +1,21 @@
-import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { endpointView } from "../model/apiView";
 import { moveNode, subtree, updateLink, updateNode } from "../model/edit";
-import { setNodeType, setValue } from "../model/schema";
+import {
+	addNodeType,
+	nodeTypes,
+	putNodeTypeFirst,
+	removeNodeType,
+	setValue,
+	statusType,
+} from "../model/schema";
 import { ancestors, childrenOf, isRough } from "../model/graph";
 import { matchingClauses } from "../model/rules";
 import { statusOption, worst } from "../model/status";
 import type {
+	GraphNode,
 	LinkState,
+	NodeType,
 	PropertyDef,
 	PropertyValue,
 	RequiresLink,
@@ -31,6 +39,7 @@ import {
 } from "../state/store";
 import { STATE_LABEL, children, pct, stateClass } from "./format";
 import { StatusPill } from "./nodes";
+import { TypeChip } from "./TypeChip";
 import { PropertyField } from "./fields";
 import { RulesEditor } from "./RulesEditor";
 import { EndpointTitle, SpecSections } from "./SpecView";
@@ -93,6 +102,183 @@ function statusLimits(
 			? `Counts as partly done: ${n} ${verb} done yet (${names(openKids)}).`
 			: `Can’t be ${done[0]!.label} while ${n} ${verb} done: ${names(openKids)}.`,
 	};
+}
+
+/** The node's types, in order, with what is needed to change them. */
+function TypesField({ ws, node }: { ws: Workspace; node: GraphNode }) {
+	const types = nodeTypes(ws, node);
+	const status = statusType(ws, node);
+	const others = Object.values(ws.types)
+		.filter((t) => !node.typeIds.includes(t.id))
+		.sort((a, b) => a.name.localeCompare(b.name));
+	/** Commits, and says so when the change makes another status count. */
+	const change = (next: Workspace, message?: string) => {
+		const after = next.nodes[node.id];
+		const from = statusType(next, after);
+		commit(next);
+		if (statusOption(ws, node) && from && from.id !== status?.id)
+			showToast(
+				`${message ? `${message} ` : ""}Its status now comes from ${from.name || "Untitled type"}.`,
+				true,
+			);
+		else if (message) showToast(message, true);
+	};
+	const remove = (type: NodeType) => {
+		const next = removeNodeType(getState().ws, node.id, type.id);
+		const had =
+			Object.keys(next.nodes[node.id]?.values ?? {}).length <
+			Object.keys(node.values).length;
+		change(
+			next,
+			had
+				? `Removed ${type.name || "Untitled type"} and its values.`
+				: undefined,
+		);
+	};
+	return (
+		<div class="field">
+			<label class="field-label" for="node-type">
+				{types.length > 1 ? "Types" : "Type"}
+			</label>
+			{types.length > 0 && (
+				<ul class="node-types">
+					{types.map((t, i) => {
+						const label = t.name || "Untitled type";
+						return (
+							<li key={t.id}>
+								<span class="nt-name">{label}</span>
+								{types.length > 1 && t === status && (
+									<em class="tag">gives the status</em>
+								)}
+								{i > 0 && (
+									<button
+										type="button"
+										class="btn ic sm"
+										aria-label={`Put ${label} first`}
+										title="Put first: it names the node, and its status counts"
+										onClick={() =>
+											change(
+												putNodeTypeFirst(
+													getState().ws,
+													node.id,
+													t.id,
+												),
+											)
+										}
+									>
+										<Icon name="up" />
+									</button>
+								)}
+								<button
+									type="button"
+									class="btn ic sm"
+									aria-label={`Remove type ${label}`}
+									title="Remove from this node"
+									onClick={() => remove(t)}
+								>
+									<Icon name="x" />
+								</button>
+							</li>
+						);
+					})}
+				</ul>
+			)}
+			<span class="input-row">
+				<select
+					id="node-type"
+					class="input"
+					value=""
+					disabled={others.length === 0}
+					onChange={(e) => {
+						const typeId = e.currentTarget.value;
+						e.currentTarget.value = "";
+						if (typeId)
+							change(addNodeType(getState().ws, node.id, typeId));
+					}}
+				>
+					<option value="">
+						{others.length
+							? types.length
+								? "Add another type…"
+								: "Base node. Add a type…"
+							: types.length
+								? "Has every type"
+								: "No types yet"}
+					</option>
+					{others.map((t) => (
+						<option key={t.id} value={t.id}>
+							{t.name || "Untitled type"}
+						</option>
+					))}
+				</select>
+				<button
+					type="button"
+					class="btn o"
+					onClick={() => openTypes(types[0]?.id)}
+				>
+					<Icon name="types" />
+					<span>Edit types</span>
+				</button>
+			</span>
+		</div>
+	);
+}
+
+/** The form for the properties that one of the node's types gives it. */
+function TypeFields({
+	node,
+	type,
+	status,
+	heading,
+	openKids,
+}: {
+	node: GraphNode;
+	type: NodeType;
+	/** The type whose status counts. */
+	status: NodeType | undefined;
+	heading: boolean;
+	openKids: string[];
+}) {
+	const label = type.name || "Untitled type";
+	return (
+		<>
+			{heading && <h3>{label}</h3>}
+			{type.properties.length === 0 && (
+				<p class="muted">
+					{type.name || "This type"} has no properties yet.
+				</p>
+			)}
+			{type.properties.map((p) => {
+				const isOwnStatus = p.id === type.statusPropertyId;
+				const isStatus = isOwnStatus && type === status;
+				return (
+					<PropertyField
+						key={p.id}
+						uid={`v-${node.id}-${p.id}`}
+						prop={p}
+						value={node.values[p.id]}
+						isStatus={isStatus}
+						statusLimits={
+							isStatus
+								? statusLimits(p, node.values[p.id], openKids)
+								: undefined
+						}
+						hint={
+							isOwnStatus && !isStatus
+								? `Not the node’s status: ${status?.name || "Untitled type"} comes first.`
+								: undefined
+						}
+						onCommit={(v) =>
+							commit(
+								setValue(getState().ws, node.id, p.id, v),
+								`val:${node.id}:${p.id}`,
+							)
+						}
+					/>
+				);
+			})}
+		</>
+	);
 }
 
 /** Why a link is in its state, in words. */
@@ -460,7 +646,8 @@ function NodeEditor({ id }: { id: string }) {
 	}, [editFocus, id]);
 	const node = ws.nodes[id];
 	if (!node) return null;
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const types = nodeTypes(ws, node);
+	const status = statusType(ws, node);
 	const kids = childrenOf(idx, id);
 	// Children that aren't done keep this node from being done.
 	const openKids = kids
@@ -478,14 +665,6 @@ function NodeEditor({ id }: { id: string }) {
 		key: string,
 	) => commit(updateNode(getState().ws, id, patch), `${key}:${id}`);
 	const showSpec = spec !== undefined && !editing;
-	const types = Object.values(ws.types).sort((a, b) =>
-		a.name.localeCompare(b.name),
-	);
-	const changeType = (typeId: string) => {
-		const had = Object.keys(node.values).length > 0;
-		commit(setNodeType(getState().ws, id, typeId || undefined));
-		if (had) showToast("Type changed. Its old values were cleared.", true);
-	};
 	const linkRow = (link: RequiresLink, other: string) => (
 		<li key={link.id}>
 			<button
@@ -504,8 +683,8 @@ function NodeEditor({ id }: { id: string }) {
 			<div class="panel-head">
 				<div>
 					<div class="kicker">
-						{type ? (
-							<span class="chip">{type.name}</span>
+						{types.length ? (
+							<TypeChip ws={ws} node={node} />
 						) : (
 							"Base node"
 						)}
@@ -600,36 +779,7 @@ function NodeEditor({ id }: { id: string }) {
 							}
 						/>
 					</label>
-					<div class="field">
-						<label class="field-label" for="node-type">
-							Type
-						</label>
-						<span class="input-row">
-							<select
-								id="node-type"
-								class="input"
-								value={node.typeId ?? ""}
-								onChange={(e) =>
-									changeType(e.currentTarget.value)
-								}
-							>
-								<option value="">Base node (no type)</option>
-								{types.map((t) => (
-									<option key={t.id} value={t.id}>
-										{t.name || "Untitled type"}
-									</option>
-								))}
-							</select>
-							<button
-								type="button"
-								class="btn o"
-								onClick={() => openTypes(node.typeId)}
-							>
-								<Icon name="types" />
-								<span>Edit types</span>
-							</button>
-						</span>
-					</div>
+					<TypesField ws={ws} node={node} />
 					<NodeSelect
 						id="node-parent"
 						label="Part of"
@@ -656,33 +806,14 @@ function NodeEditor({ id }: { id: string }) {
 							</span>
 						)}
 					</div>
-					{type && type.properties.length === 0 && (
-						<p class="muted">
-							{type.name || "This type"} has no properties yet.
-						</p>
-					)}
-					{type?.properties.map((p) => (
-						<PropertyField
-							key={p.id}
-							uid={`v-${id}-${p.id}`}
-							prop={p}
-							value={node.values[p.id]}
-							isStatus={p.id === type.statusPropertyId}
-							statusLimits={
-								p.id === type.statusPropertyId
-									? statusLimits(
-											p,
-											node.values[p.id],
-											openKids,
-										)
-									: undefined
-							}
-							onCommit={(v) =>
-								commit(
-									setValue(getState().ws, id, p.id, v),
-									`val:${id}:${p.id}`,
-								)
-							}
+					{types.map((type) => (
+						<TypeFields
+							key={type.id}
+							node={node}
+							type={type}
+							status={status}
+							heading={types.length > 1}
+							openKids={openKids}
 						/>
 					))}
 					<h3>Requires ({out.length})</h3>

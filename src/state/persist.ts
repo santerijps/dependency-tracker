@@ -1,4 +1,5 @@
 import type { Workspace } from "../model/types";
+import { upgradeWorkspace } from "../model/upgrade";
 
 const DB_NAME = "dependency-tracker";
 const DB_VERSION = 1;
@@ -62,9 +63,10 @@ export async function loadWorkspace(
 	id: string,
 ): Promise<Workspace | undefined> {
 	const d = await db();
-	return request<Workspace | undefined>(
-		d.transaction("workspaces").objectStore("workspaces").get(id),
-	);
+	const saved = await request<
+		Parameters<typeof upgradeWorkspace>[0] | undefined
+	>(d.transaction("workspaces").objectStore("workspaces").get(id));
+	return saved && upgradeWorkspace(saved);
 }
 
 export function metaOf(ws: Workspace): WorkspaceMeta {

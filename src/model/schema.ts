@@ -113,14 +113,65 @@ export function validate(
 	}
 }
 
-/** Property id → problem, for every value on the node that does not fit its type. */
+/** The node's types, most specific first. */
+export function nodeTypes(
+	ws: Workspace,
+	node: GraphNode | undefined,
+): NodeType[] {
+	return (node?.typeIds ?? []).flatMap((id) => ws.types[id] ?? []);
+}
+
+/** The properties of all the node's types, in the order of the types. */
+export function nodeProperties(
+	ws: Workspace,
+	node: GraphNode | undefined,
+): PropertyDef[] {
+	return nodeTypes(ws, node).flatMap((t) => t.properties);
+}
+
+/** The type that gives the node its status: the first one that has a status property. */
+export function statusType(
+	ws: Workspace,
+	node: GraphNode | undefined,
+): NodeType | undefined {
+	return nodeTypes(ws, node).find((t) => t.statusPropertyId);
+}
+
+/**
+ * Property id → name to show where the types aren't. Names that several of the
+ * node's types use get their type in front: "Tracked: Owner".
+ */
+export function propertyLabels(
+	ws: Workspace,
+	node: GraphNode | undefined,
+): Map<string, string> {
+	const key = (p: PropertyDef) => p.name.trim().toLowerCase();
+	const types = nodeTypes(ws, node);
+	const uses = new Map<string, number>();
+	for (const type of types)
+		for (const name of new Set(type.properties.map(key)))
+			uses.set(name, (uses.get(name) ?? 0) + 1);
+	const out = new Map<string, string>();
+	for (const type of types)
+		for (const p of type.properties) {
+			const name = p.name || "Unnamed";
+			out.set(
+				p.id,
+				(uses.get(key(p)) ?? 0) > 1
+					? `${type.name || "Untitled type"}: ${name}`
+					: name,
+			);
+		}
+	return out;
+}
+
+/** Property id → problem, for every value on the node that does not fit its types. */
 export function nodeIssues(
 	ws: Workspace,
 	node: GraphNode,
 ): Record<string, string> {
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const out: Record<string, string> = {};
-	for (const prop of type?.properties ?? []) {
+	for (const prop of nodeProperties(ws, node)) {
 		const problem = validate(prop, node.values[prop.id]);
 		if (problem) out[prop.id] = problem;
 	}
@@ -155,7 +206,7 @@ export function parseInput(
 }
 
 export function nodesOfType(ws: Workspace, typeId: string): GraphNode[] {
-	return Object.values(ws.nodes).filter((n) => n.typeId === typeId);
+	return Object.values(ws.nodes).filter((n) => n.typeIds.includes(typeId));
 }
 
 // ——— Editing types ———
@@ -172,7 +223,7 @@ export function addType(ws: Workspace, name: string): [Workspace, string] {
 export function updateType(
 	ws: Workspace,
 	id: string,
-	patch: Partial<Pick<NodeType, "name" | "statusPropertyId">>,
+	patch: Partial<Pick<NodeType, "name" | "statusPropertyId" | "addToNew">>,
 ): Workspace {
 	const type = ws.types[id];
 	if (!type) return ws;
@@ -182,15 +233,15 @@ export function updateType(
 	return putType(ws, next);
 }
 
-/** Deletes the type. Its nodes become base nodes and lose their values. */
+/** Deletes the type. Its nodes keep their other types and lose this one's values. */
 export function deleteType(ws: Workspace, id: string): Workspace {
 	if (!ws.types[id]) return ws;
+	let next = ws;
+	for (const node of nodesOfType(ws, id))
+		next = removeNodeType(next, node.id, id);
 	const types = { ...ws.types };
 	delete types[id];
-	const nodes = { ...ws.nodes };
-	for (const node of nodesOfType(ws, id))
-		nodes[node.id] = { ...node, typeId: undefined, values: {} };
-	return { ...ws, types, nodes };
+	return { ...next, types };
 }
 
 export function defaultOptions(): EnumOption[] {
@@ -290,19 +341,76 @@ export function moveProperty(
 
 // ——— Editing node values ———
 
-/** Gives the node a type. Values of the old type's properties are dropped. */
-export function setNodeType(
+/** The types a new node starts with, oldest first. */
+export function defaultTypeIds(ws: Workspace): string[] {
+	return Object.values(ws.types)
+		.filter((t) => t.addToNew)
+		.map((t) => t.id);
+}
+
+function putNode(ws: Workspace, node: GraphNode): Workspace {
+	return { ...ws, nodes: { ...ws.nodes, [node.id]: node } };
+}
+
+/**
+ * Adds a type to the node, keeping all its values. Default types go last, others
+ * just before them, so that the most specific types stay first.
+ */
+export function addNodeType(
 	ws: Workspace,
 	nodeId: string,
-	typeId: string | undefined,
+	typeId: string,
 ): Workspace {
 	const node = ws.nodes[nodeId];
-	if (!node || node.typeId === typeId) return ws;
-	if (typeId && !ws.types[typeId]) return ws;
-	return {
-		...ws,
-		nodes: { ...ws.nodes, [nodeId]: { ...node, typeId, values: {} } },
-	};
+	const type = ws.types[typeId];
+	if (!node || !type || node.typeIds.includes(typeId)) return ws;
+	const typeIds = [...node.typeIds];
+	const at = type.addToNew
+		? -1
+		: typeIds.findIndex((id) => ws.types[id]?.addToNew);
+	typeIds.splice(at < 0 ? typeIds.length : at, 0, typeId);
+	return putNode(ws, { ...node, typeIds });
+}
+
+/** Takes a type off the node, with the values of that type's properties only. */
+export function removeNodeType(
+	ws: Workspace,
+	nodeId: string,
+	typeId: string,
+): Workspace {
+	const node = ws.nodes[nodeId];
+	if (!node?.typeIds.includes(typeId)) return ws;
+	const values = { ...node.values };
+	for (const prop of ws.types[typeId]?.properties ?? [])
+		delete values[prop.id];
+	return putNode(ws, {
+		...node,
+		typeIds: node.typeIds.filter((id) => id !== typeId),
+		values,
+	});
+}
+
+/** Puts one of the node's types first: it names the node and its status counts. */
+export function putNodeTypeFirst(
+	ws: Workspace,
+	nodeId: string,
+	typeId: string,
+): Workspace {
+	const node = ws.nodes[nodeId];
+	if (!node?.typeIds.includes(typeId) || node.typeIds[0] === typeId)
+		return ws;
+	return putNode(ws, {
+		...node,
+		typeIds: [typeId, ...node.typeIds.filter((id) => id !== typeId)],
+	});
+}
+
+/** Adds the type to every node that doesn't have it. */
+export function addTypeToAll(ws: Workspace, typeId: string): Workspace {
+	let next = ws;
+	for (const id of Object.keys(ws.nodes))
+		next = addNodeType(next, id, typeId);
+	return next;
 }
 
 export function setValue(
@@ -316,5 +424,5 @@ export function setValue(
 	const values = { ...node.values };
 	if (isEmpty(value)) delete values[propId];
 	else values[propId] = value as PropertyValue;
-	return { ...ws, nodes: { ...ws.nodes, [nodeId]: { ...node, values } } };
+	return putNode(ws, { ...node, values });
 }

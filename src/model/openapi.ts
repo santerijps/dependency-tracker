@@ -1,4 +1,5 @@
 import { addNode, newId, updateNode } from "./edit";
+import { addNodeType, nodeTypes } from "./schema";
 import type {
 	EnumOption,
 	JsonValue,
@@ -427,7 +428,11 @@ export function importSpec(
 	const target = targetId ? ws.nodes[targetId] : undefined;
 	if (target) {
 		rootId = target.id;
-		if (target.typeId === apiType.id && apiProps.version && spec.version)
+		if (
+			target.typeIds.includes(apiType.id) &&
+			apiProps.version &&
+			spec.version
+		)
 			ws = updateNode(ws, rootId, {
 				values: {
 					...target.values,
@@ -443,7 +448,7 @@ export function importSpec(
 		[ws, rootId] = addNode(ws, {
 			name: spec.title,
 			description: spec.description,
-			typeId: apiType.id,
+			typeIds: [apiType.id],
 			values,
 		});
 	}
@@ -486,7 +491,7 @@ export function importSpec(
 			[ws, id] = addNode(ws, {
 				name: key,
 				description: op.summary,
-				typeId: endpointType.id,
+				typeIds: [endpointType.id],
 				parentId: rootId,
 				values,
 			});
@@ -516,8 +521,7 @@ export function importSpec(
 			if (values[prop.id] === undefined) delete merged[prop.id];
 			else merged[prop.id] = values[prop.id]!;
 		}
-		ws = updateNode(ws, node.id, {
-			typeId: node.typeId ?? endpointType.id,
+		ws = updateNode(addNodeType(ws, node.id, endpointType.id), node.id, {
 			description: node.description || op.summary,
 			values: merged,
 		});
@@ -545,12 +549,14 @@ export function mergeCandidates(ws: Workspace, spec: ApiSpec): string[] {
 		score.set(id, (score.get(id) ?? 0) + n);
 	for (const node of Object.values(ws.nodes)) {
 		if (node.name.trim().toLowerCase() === title) add(node.id, 2);
-		const type = node.typeId ? ws.types[node.typeId] : undefined;
-		if (!node.parentId || !type) continue;
-		const byName = (n: string) =>
+		if (!node.parentId) continue;
+		const byName = (type: NodeType, n: string) =>
 			type.properties.find((p) => p.name.trim().toLowerCase() === n);
-		const m = byName("method");
-		const p = byName("path");
+		const type = nodeTypes(ws, node).find(
+			(t) => byName(t, "method") && byName(t, "path"),
+		);
+		const m = type && byName(type, "method");
+		const p = type && byName(type, "path");
 		if (!m || !p) continue;
 		const v = node.values[m.id];
 		const method = (
