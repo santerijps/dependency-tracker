@@ -39,7 +39,7 @@ and one click on any link shows the exact chain of dependencies behind it.
 - A cell that is linked to sits on the left and one that links onwards on the right (both: a full row),
   so links don't cross its neighbours. Children that link to each other are cards, with room for the links.
 - Each node card shows: name, description, properties marked "always show", status, and
-  workability % (unless done). A badge shows the child count when collapsed.
+  workability % (when shown, see below). A badge shows the child count when collapsed.
 - **Quick peek:** hidden properties appear on hover (desktop) or via the node's info button (tablet).
 
 ### Links
@@ -84,6 +84,9 @@ and one click on any link shows the exact chain of dependencies behind it.
     - Leaf: 0% if blocked, else 100%.
     - Otherwise: the mean of its unfinished children's workability, each child weighted equally. Done
       children are left out; if every child is done but the node itself isn't, 100%.
+    - The graph shows it only on a node with a `requires` link of its own to a node that has a status.
+      A parent whose children have such links doesn't show it. The inspector shows it for every
+      node that isn't done.
 - **Completion** (how far the work has got, shown as a "Done" bar beside "Workable"):
     - Leaf: from its status meaning: done 100%, partly done 50%, not done 0%.
     - Parent: the mean of its children's completion, each child weighted equally; children with

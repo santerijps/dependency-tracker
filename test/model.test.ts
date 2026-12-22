@@ -251,6 +251,21 @@ describe("status", () => {
 		expect(e.workability.get("checkout")).toBe(100);
 	});
 
+	test("workability is shown only for nodes that require one with a status", () => {
+		expect([...ev.tracked].sort()).toEqual([
+			"mobile",
+			"pay-card",
+			"payments",
+			"search",
+		]);
+		// Mobile app has no status, so requiring it doesn't count.
+		const local: Workspace = {
+			...ws,
+			links: { x: { id: "x", from: "guest", to: "mobile", needs: "" } },
+		};
+		expect(evaluate(local, idx).tracked.size).toBe(0);
+	});
+
 	test("cycles are detected and blocked", () => {
 		const local: Workspace = {
 			...ws,

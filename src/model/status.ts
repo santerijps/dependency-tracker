@@ -19,6 +19,11 @@ export interface Evaluation {
 	 * from their parent's mean.
 	 */
 	workability: Map<string, number>;
+	/**
+	 * Nodes with a `requires` link of their own to a node that has a status.
+	 * Only these show their workability in the graph: for the rest it says little.
+	 */
+	tracked: Set<string>;
 	/** Links that are part of a `requires` cycle. */
 	cyclic: Set<string>;
 	/** Links decided by their rules: index of the matching rule, -1 for the fallback. */
@@ -192,6 +197,7 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 
 	const links = new Map<string, LinkState>();
 	const blocked = new Set<string>();
+	const tracked = new Set<string>();
 	const ruleHit = new Map<string, number>();
 	for (const link of Object.values(ws.links)) {
 		let state: LinkState;
@@ -203,6 +209,8 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		}
 		links.set(link.id, state);
 		if (state === "blocked") blocked.add(link.from);
+		const target = ws.nodes[link.to];
+		if (target && statusMeaning(ws, target)) tracked.add(link.from);
 	}
 
 	const workability = new Map<string, number>();
@@ -248,6 +256,7 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		links,
 		blocked,
 		workability,
+		tracked,
 		cyclic,
 		ruleHit,
 		unfinished,

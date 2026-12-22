@@ -33,6 +33,14 @@ function cardProps(
 	return { type, rows };
 }
 
+/** Workability, if the graph shows it: only for nodes that depend on one with a status. */
+function shownWorkability(
+	ev: ReturnType<typeof derive>["ev"],
+	id: string,
+): number | undefined {
+	return ev.tracked.has(id) ? ev.workability.get(id) : undefined;
+}
+
 function descLines(description: string): number {
 	return description
 		? Math.min(2, Math.ceil(description.length / DESC_CHARS_PER_LINE))
@@ -48,15 +56,17 @@ export function cardSize(
 	if (!node) return { width: CARD_WIDTH, height: 96 };
 	const lines = descLines(node.description);
 	const { rows } = cardProps(ws, node);
-	const { ev } = derive(ws);
+	const { idx, ev } = derive(ws);
 	const meters =
 		Number(ev.completion.has(id)) +
-		Number(ev.workability.has(id) || ev.blocked.has(id));
+		Number(shownWorkability(ev, id) !== undefined || ev.blocked.has(id));
+	// The expand button needs a row even when there is nothing to measure.
+	const footRows = Math.max(meters, childrenOf(idx, id).length ? 1 : 0);
 	return {
 		width: CARD_WIDTH,
 		height:
 			96 +
-			(meters - 1) * 24 +
+			(footRows - 1) * 24 +
 			(lines ? 4 + lines * 17 : 0) +
 			(rows.length ? 4 + rows.length * 18 : 0),
 	};
@@ -111,7 +121,7 @@ export function headerWidth(ws: Workspace, id: string): number {
 	if (Object.keys(nodeIssues(ws, node)).length) parts.push(36);
 	if (ev.blocked.has(id)) parts.push(72);
 	if (ev.completion.has(id)) parts.push(76);
-	if (ev.workability.has(id)) parts.push(104);
+	if (shownWorkability(ev, id) !== undefined) parts.push(104);
 	return Math.ceil(parts.reduce((sum, w) => sum + w + 8, 4));
 }
 
@@ -151,7 +161,9 @@ export function cellHeight(ws: Workspace, id: string, width: number): number {
 
 function hasMeters(ev: ReturnType<typeof derive>["ev"], id: string): boolean {
 	return (
-		ev.blocked.has(id) || ev.completion.has(id) || ev.workability.has(id)
+		ev.blocked.has(id) ||
+		ev.completion.has(id) ||
+		shownWorkability(ev, id) !== undefined
 	);
 }
 
@@ -326,7 +338,7 @@ export function CardNode({ id }: NodeProps) {
 	const { type, rows } = cardProps(ws, node);
 	const kids = childrenOf(idx, id).length;
 	const blocked = ev.blocked.has(id);
-	const workable = ev.workability.get(id);
+	const workable = shownWorkability(ev, id);
 	const done = ev.completion.get(id);
 	const twoRows = done !== undefined && (blocked || workable !== undefined);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
@@ -446,7 +458,7 @@ export function CellNode({ id, data }: NodeProps) {
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const rows = cellRowsOf(ws, node);
 	const blocked = ev.blocked.has(id);
-	const workable = ev.workability.get(id);
+	const workable = shownWorkability(ev, id);
 	const done = ev.completion.get(id);
 	const status = statusOption(ws, node);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
@@ -521,7 +533,7 @@ export function BarNode({ id, data, height }: NodeProps) {
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const parent = node.parentId ? ws.nodes[node.parentId] : undefined;
 	const kids = childrenOf(idx, id).length;
-	const workable = ev.workability.get(id);
+	const workable = shownWorkability(ev, id);
 	const done = ev.completion.get(id);
 	const blocked = ev.blocked.has(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
