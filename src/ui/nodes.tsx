@@ -1,5 +1,6 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Fragment } from "preact";
+import type { Box } from "../layout/layout";
 import { childrenOf } from "../model/graph";
 import { statusOption } from "../model/status";
 import type { GraphNode, NodeType, Workspace } from "../model/types";
@@ -72,44 +73,86 @@ function textWidth(text: string, font: string): number {
 	return measureCtx.measureText(text).width;
 }
 
-/** Width an expanded node's header needs, matching .group-head's CSS. */
-export function groupHeaderWidth(
-	ws: Workspace,
-	id: string,
-	open?: number,
-): number {
+const SANS = '"Geist", system-ui, sans-serif';
+/** Longest a parent's name gets in front of a child's, matching .bar-path's CSS. */
+const PATH_MAX = 150;
+
+/** Width a node's header bar needs, matching .bar-head's CSS. */
+export function headerWidth(ws: Workspace, id: string): number {
 	const node = ws.nodes[id];
 	if (!node) return 0;
+	const { idx, ev } = derive(ws);
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const option = statusOption(ws, node);
-	const sans = '"Geist", system-ui, sans-serif';
+	const parent = node.parentId ? ws.nodes[node.parentId] : undefined;
+	// Padding, the expand button and the info button.
+	const parts = [
+		28,
+		34 + String(childrenOf(idx, id).length).length * 8,
+		22,
+		textWidth(node.name || "Untitled", `600 14.5px ${SANS}`),
+	];
+	if (parent)
+		parts.push(
+			Math.min(PATH_MAX, textWidth(parent.name, `500 14.5px ${SANS}`)) +
+				10,
+		);
+	if (type)
+		parts.push(
+			textWidth(type.name, '500 12px "Geist Mono", monospace') + 14,
+		);
+	if (option)
+		parts.push(
+			textWidth(
+				option.label + openSuffix(ev.unfinished.get(id)?.length),
+				`500 12.5px ${SANS}`,
+			) + 34,
+		);
+	if (Object.keys(nodeIssues(ws, node)).length) parts.push(36);
+	if (ev.blocked.has(id)) parts.push(72);
+	if (ev.completion.has(id)) parts.push(76);
+	if (ev.workability.has(id)) parts.push(104);
+	return Math.ceil(parts.reduce((sum, w) => sum + w + 8, 4));
+}
+
+const CELL_MIN = 260;
+const CELL_MAX = 380;
+/** Left and right padding of a cell, with some slack for rounding. */
+const CELL_PADDING = 40;
+
+function cellNameWidth(node: GraphNode): number {
+	return textWidth(node.name || "Untitled", `600 13.5px ${SANS}`);
+}
+
+/** Always-shown values, less those already in the name, as in "GET /path". */
+function cellRowsOf(ws: Workspace, node: GraphNode): [string, string][] {
+	return cardProps(ws, node).rows.filter(([, v]) => !node.name.includes(v));
+}
+
+/** Width a cell needs for its name to fit on one line, within reason. */
+export function cellWidth(ws: Workspace, id: string): number {
+	const node = ws.nodes[id];
+	if (!node) return CELL_MIN;
+	const width = Math.ceil(cellNameWidth(node)) + CELL_PADDING;
+	return Math.min(CELL_MAX, Math.max(CELL_MIN, width));
+}
+
+/** Height of a cell at a width, matching .cell's CSS. */
+export function cellHeight(ws: Workspace, id: string, width: number): number {
+	const node = ws.nodes[id];
+	if (!node) return 0;
 	const { ev } = derive(ws);
-	let w = 20 + 28 + 24; // padding, collapse button, info
-	let items = 3;
-	if (ev.workability.has(id)) {
-		w += 104; // "75% workable"
-		items++;
-	}
-	if (ev.completion.has(id)) {
-		w += 76; // "40% done"
-		items++;
-	}
-	w += textWidth(node.name || "Untitled", `600 14.5px ${sans}`);
-	if (type) {
-		w += textWidth(type.name, '500 12px "Geist Mono", monospace') + 14;
-		items++;
-	}
-	if (option) {
-		w +=
-			textWidth(option.label + openSuffix(open), `500 12.5px ${sans}`) +
-			34;
-		items++;
-	}
-	if (Object.keys(nodeIssues(ws, node)).length) {
-		w += 36;
-		items++;
-	}
-	return w + items * 8 + 4;
+	const lines = cellNameWidth(node) + CELL_PADDING > width ? 2 : 1;
+	const rows = cellRowsOf(ws, node).length;
+	const last =
+		node.description || (statusOption(ws, node) && hasMeters(ev, id));
+	return 45 + lines * 18 + (last ? 21 : 0) + (rows ? 4 + rows * 18 : 0);
+}
+
+function hasMeters(ev: ReturnType<typeof derive>["ev"], id: string): boolean {
+	return (
+		ev.blocked.has(id) || ev.completion.has(id) || ev.workability.has(id)
+	);
 }
 
 /** Shown after the status when a node marked done still has unfinished children. */
@@ -360,46 +403,170 @@ export function CardNode({ id }: NodeProps) {
 	);
 }
 
-export function GroupNode({ id }: NodeProps) {
+/** Where the layout put a node inside an open one. */
+export type PlaceData = Pick<
+	Box,
+	"open" | "fit" | "right" | "depth" | "corner"
+> &
+	Record<string, unknown>;
+
+/** Shades run out after this many levels; the parent's name still tells. */
+const MAX_SHADE = 3;
+
+function placeClass({ corner, depth = 0 }: PlaceData, up = 0): string {
+	const shade = Math.min(MAX_SHADE, Math.max(0, depth - up));
+	return `shade-${shade}${corner ? ` corner-${corner}` : ""}`;
+}
+
+function BlockedTag() {
+	return (
+		<span class="blk-tag">
+			<Icon name="blocked" />
+			Blocked
+		</span>
+	);
+}
+
+/** Lets a long path wrap after its slashes. */
+function breakable(name: string) {
+	return name.split(/(?<=\/)/).map((part, i) => (
+		<Fragment key={i}>
+			{i > 0 && <wbr />}
+			{part}
+		</Fragment>
+	));
+}
+
+/** A child with no children of its own: a card that shares its borders. */
+export function CellNode({ id, data }: NodeProps) {
 	const { ws, ev } = useDerived();
 	const node = ws.nodes[id];
 	if (!node) return null;
+	const place = data as PlaceData;
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const rows = cellRowsOf(ws, node);
+	const blocked = ev.blocked.has(id);
+	const workable = ev.workability.get(id);
+	const done = ev.completion.get(id);
+	const status = statusOption(ws, node);
+	const bad = Object.keys(nodeIssues(ws, node)).length;
+	return (
+		<div
+			class={`cell ${place.right ? "right" : "rail"} ${placeClass(place, 1)}${blocked ? " blk" : ""}`}
+			{...peekHandlers(id)}
+		>
+			<Handles />
+			<div class="card-head">
+				{type && <span class="chip">{type.name}</span>}
+				<PeekButton id={id} name={node.name} />
+				<span class="grow" />
+				<BadTag count={bad} />
+				{status ? (
+					<StatusPill
+						ws={ws}
+						node={node}
+						open={ev.unfinished.get(id)}
+					/>
+				) : (
+					<>
+						{blocked && <BlockedTag />}
+						{workable !== undefined && (
+							<span class="cell-meter">
+								{!blocked && "Workable"}
+								<Bar value={workable} />
+								<Pct value={workable} what="workable" />
+							</span>
+						)}
+					</>
+				)}
+			</div>
+			<b class="cell-name">{breakable(node.name || "Untitled")}</b>
+			{(node.description || (status && hasMeters(ev, id))) && (
+				<div class="cell-line">
+					<span class="cell-desc">{node.description}</span>
+					{status && (
+						<>
+							{blocked && <BlockedTag />}
+							{done !== undefined && (
+								<Pct value={done} what="done" word />
+							)}
+							{workable !== undefined && (
+								<Pct value={workable} what="workable" word />
+							)}
+						</>
+					)}
+				</div>
+			)}
+			{rows.length > 0 && (
+				<dl class="props">
+					{rows.map(([k, v]) => (
+						<Fragment key={k}>
+							<dt>{k}</dt>
+							<dd>{v}</dd>
+						</Fragment>
+					))}
+				</dl>
+			)}
+		</div>
+	);
+}
+
+/** An open node, or a closed one inside it that has children: its header bar. */
+export function BarNode({ id, data, height }: NodeProps) {
+	const { ws, idx, ev } = useDerived();
+	const node = ws.nodes[id];
+	if (!node) return null;
+	const place = data as PlaceData;
+	const open = !!place.open;
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const parent = node.parentId ? ws.nodes[node.parentId] : undefined;
+	const kids = childrenOf(idx, id).length;
 	const workable = ev.workability.get(id);
 	const done = ev.completion.get(id);
 	const blocked = ev.blocked.has(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
-		<div class={`group${blocked ? " blk" : ""}`}>
+		<div
+			class={`group ${place.fit ? "inside" : "alone"} ${placeClass(place)}${open ? " is-open" : ""}${blocked ? " blk" : ""}`}
+			style={{ "--height": `${height ?? 0}px` }}
+			{...(open ? {} : peekHandlers(id))}
+		>
 			<Handles />
-			<div class="group-head">
+			<div class="bar-head rail">
 				<button
 					type="button"
 					class="exp nodrag"
-					aria-label={`Collapse ${node.name}`}
-					aria-expanded="true"
+					aria-label={
+						open
+							? `Collapse ${node.name}`
+							: `Expand ${node.name}, ${children(kids)}`
+					}
+					aria-expanded={open}
 					onClick={(e) => {
 						e.stopPropagation();
 						toggleExpand(id);
 					}}
 				>
-					<Icon name="down" />
+					<Icon name={open ? "down" : "right"} />
+					{!open && kids}
 				</button>
 				{type && <span class="chip">{type.name}</span>}
-				<b>{node.name || "Untitled"}</b>
-				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
-				<BadTag count={bad} />
-				{blocked && (
-					<span class="blk-tag">
-						<Icon name="blocked" />
-						Blocked
+				{parent && (
+					<span class="bar-path" title={`Part of ${parent.name}`}>
+						<span>{parent.name || "Untitled"}</span>
+						{" ›"}
 					</span>
 				)}
+				<b>{node.name || "Untitled"}</b>
+				<PeekButton id={id} name={node.name} />
+				<span class="grow" />
+				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
+				<BadTag count={bad} />
+				{blocked && <BlockedTag />}
 				{done !== undefined && <Pct value={done} what="done" word />}
 				{workable !== undefined && (
 					<Pct value={workable} what="workable" word />
 				)}
-				<PeekButton id={id} name={node.name} />
 			</div>
 		</div>
 	);

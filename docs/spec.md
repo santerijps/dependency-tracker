@@ -29,9 +29,15 @@ and one click on any link shows the exact chain of dependencies behind it.
 
 - Pan and zoom (mouse, trackpad, touch pinch, keyboard).
 - Only top-level nodes (no parent) are shown at first.
-- Clicking a node's expand control expands it **in place**: it becomes a container box holding its
-  children, and the layout reflows with a short animation (off under `prefers-reduced-motion`).
+- Clicking a node's expand control expands it **in place**: it becomes a panel holding its children, and the layout reflows with a short animation (off under `prefers-reduced-motion`).
   Collapsing hides the children again.
+- Children span the panel's full width at every depth and share its borders, with no margin. Those with
+  children of their own are header bars; the others are cells in two columns, listed first. A collapsed
+  top-level node stays a card.
+- Level shows in the shade of a header and of the fixed-width rail beside its contents (lighter is a
+  child, the same shade a sibling), and each nested header names its parent.
+- A cell that is linked to sits on the left and one that links onwards on the right (both: a full row),
+  so links don't cross its neighbours. Children that link to each other are cards, with room for the links.
 - Each node card shows: name, description, properties marked "always show", status, and
   workability % (unless done). A badge shows the child count when collapsed.
 - **Quick peek:** hidden properties appear on hover (desktop) or via the node's info button (tablet).

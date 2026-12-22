@@ -459,8 +459,9 @@ button {
 }
 
 .selected > .card,
-.selected > .group,
-.hl > .card {
+.selected > .group.alone,
+.hl > .card,
+.hl > .group.alone {
 	border-color: var(--acc);
 	box-shadow: 0 0 0 3px var(--acc);
 }
@@ -555,52 +556,266 @@ button {
 	background: var(--acc);
 }
 
-.group {
-	height: 100%;
-	border: 1.5px solid var(--line);
-	border-radius: 10px;
-	background: color-mix(in srgb, var(--sunk) 75%, transparent);
+/* ---------- open nodes (match headerWidth() and cellHeight() in nodes.tsx) ---------- */
+
+/*
+ * An open node is one panel. What is inside it spans its full width at every
+ * depth and shares its borders. The shade of a header, and of the rail down the
+ * left edge beside its contents, tells the level: lighter is a child, the same
+ * shade a sibling. The rail is one fixed width, so depth never costs space.
+ */
+.shade-0 {
+	--shade: light-dark(#cbd3e3, #39435a);
+	--rail: light-dark(#33456f, #9db2ea);
 }
 
-.group.blk {
+.shade-1 {
+	--shade: light-dark(#dde3ee, #2f3748);
+	--rail: light-dark(#6078ae, #6c83bf);
+}
+
+.shade-2 {
+	--shade: light-dark(#eaeef6, #292f3b);
+	--rail: light-dark(#93a6d1, #4c5f92);
+}
+
+.shade-3 {
+	--shade: light-dark(#f5f7fb, #252930);
+	--rail: light-dark(#c3cee7, #394669);
+}
+
+.rail {
+	background: linear-gradient(var(--rail), var(--rail)) 0 0 / 6px 100%
+		no-repeat var(--shade);
+}
+
+.group {
+	position: relative;
+	height: 100%;
+	/* Shows between the cards of children that link to each other. */
+	background: linear-gradient(var(--rail), var(--rail)) 0 0 / 6px 100%
+		no-repeat var(--sunk);
+}
+
+.group.alone {
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	box-shadow: var(--shadow);
+}
+
+.group.alone.blk {
 	border-color: var(--block);
 }
 
-.group-head {
+.corner-left {
+	border-bottom-left-radius: 9px;
+}
+
+.corner-right {
+	border-bottom-right-radius: 9px;
+}
+
+.corner-both {
+	border-bottom-left-radius: 9px;
+	border-bottom-right-radius: 9px;
+}
+
+.bar-head {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	height: 44px;
-	padding: 0 10px;
-	border-bottom: 1px solid var(--line);
-	background: var(--card);
-	border-radius: 10px 10px 0 0;
+	padding: 0 14px;
 	cursor: pointer;
 }
 
-.group-head b {
+.alone > .bar-head {
+	border-radius: 9px 9px 0 0;
+}
+
+.inside > .bar-head {
+	border-top: 1px solid var(--line);
+}
+
+.inside:not(.is-open) > .bar-head {
+	border-bottom-left-radius: inherit;
+	border-bottom-right-radius: inherit;
+}
+
+.bar-head b {
 	font-size: 14.5px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	/* Shrinks last: the chip and status give way first. */
-	flex: 0 0.1 auto;
-	min-width: 4ch;
-	margin-right: auto;
-}
-
-/* When space runs out the chip and status give way before the name does. */
-.group-head .chip,
-.group-head .pill {
-	flex: 0 4 auto;
-	min-width: 0;
+	font-weight: 600;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.group-head .pct {
+.bar-path {
 	flex: none;
+	display: flex;
+	gap: 4px;
+	/* The name after it belongs to it. */
+	margin-right: -4px;
+	font-size: 14.5px;
+	font-weight: 500;
+	color: var(--mut);
+	white-space: nowrap;
+}
+
+.bar-path > span {
+	max-width: 150px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.bar-head .grow {
+	flex: 1;
+}
+
+.bar-head .chip,
+.bar-head .pill,
+.bar-head .pct,
+.bar-head .blk-tag {
+	flex: none;
+}
+
+.bar-head .exp {
+	border-color: transparent;
+	background: none;
+}
+
+.bar-head .exp:hover {
+	background: var(--card);
+}
+
+.cell {
+	--shade: var(--card);
+	position: relative;
+	height: 100%;
+	padding: 9px 14px 8px;
+	border-top: 1px solid var(--line);
+	background-color: var(--card);
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	cursor: pointer;
+}
+
+.cell.rail {
+	padding-left: 22px;
+}
+
+.cell.right {
+	border-left: 1px solid var(--line);
+}
+
+.react-flow__node:hover > .cell {
+	background-color: var(--sunk);
+}
+
+.cell-name {
+	font-size: 13.5px;
+	line-height: 18px;
+	font-weight: 600;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	flex: none;
+}
+
+.cell-line {
+	display: flex;
+	gap: 10px;
+	height: 18px;
+	flex: none;
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--mut);
+}
+
+.cell-line .pct,
+.cell-line .blk-tag {
+	flex: none;
+}
+
+.cell-desc {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cell-meter {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	color: var(--mut);
+}
+
+.cell-meter .bar {
+	width: 56px;
+}
+
+/* Drawn inside: an outer ring would be covered by the neighbours. */
+.selected > .cell::after,
+.selected > .inside::after,
+.hl > .cell::after,
+.hl > .inside::after,
+.connecting .react-flow__node:hover > .cell::after,
+.connecting .react-flow__node:hover > .inside::after,
+.cell.blk::after,
+.inside.blk::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border: 2px solid var(--acc);
+	border-radius: inherit;
+	pointer-events: none;
+}
+
+.react-flow__node:not(.selected, .hl) > .blk:is(.cell, .inside)::after {
+	border: 1.5px solid var(--block);
+}
+
+/* An open node's ring goes around its header: its children cover the rest. */
+.inside.is-open::after {
+	height: 44px;
+}
+
+.react-flow__node:has(> :is(.cell, .inside)):focus-visible {
+	outline-offset: -3px;
+}
+
+.react-flow__node.dim > .cell {
+	color: var(--mut);
+	background-color: var(--sunk);
+}
+
+.react-flow__node.dim > .cell :is(.chip, .pill, .bar, .blk-tag) {
+	filter: grayscale(1);
+}
+
+/*
+ * Links to an open node meet its header, not its middle, where they would seem
+ * to belong to a child. Dropping on the body still connects to it.
+ */
+.is-open > .react-flow__handle.target {
+	height: 44px;
+}
+
+.is-open > .react-flow__handle.target::after {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto;
+	height: var(--height);
+}
+
+.is-open > .react-flow__handle.source {
+	top: 22px;
 }
 
 /* ---------- edges ---------- */
@@ -1842,10 +2057,6 @@ table.pt {
 		position: absolute;
 		inset: -9px;
 	}
-}
-
-.group-head .info {
-	margin-left: 2px;
 }
 
 .bad-tag {
