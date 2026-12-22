@@ -222,11 +222,9 @@ export function cellWidth(ws: Workspace, id: string): number {
 		(ev.blocked.has(id) ? 82 : 0) +
 		(ev.completion.has(id) ? 86 : 0) +
 		(ready ? textWidth(ready, `600 12.5px ${SANS}`) : 0);
-	const width = Math.max(
-		cellNameWidth(ws, node),
-		headWidth(ws, node),
-		facts,
-	) + CELL_PADDING;
+	const width =
+		Math.max(cellNameWidth(ws, node), headWidth(ws, node), facts) +
+		CELL_PADDING;
 	return Math.min(CELL_MAX, Math.max(CELL_MIN, Math.ceil(width)));
 }
 
@@ -576,7 +574,11 @@ export function CellNode({ id, data }: NodeProps) {
 					<PeekButton id={id} name={node.name} />
 					<span class="grow" />
 					<BadTag count={bad} />
-					<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
+					<StatusPill
+						ws={ws}
+						node={node}
+						open={ev.unfinished.get(id)}
+					/>
 				</div>
 			)}
 			<div class="name-row">

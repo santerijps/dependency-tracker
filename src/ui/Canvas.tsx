@@ -177,8 +177,7 @@ const LAYER = { link: 1000, closed: 2000, raisedLink: 3000 };
 function Summary() {
 	const { ev } = useDerived();
 	let warnings = 0;
-	for (const s of ev.links.values())
-		if (s === "warning") warnings++;
+	for (const s of ev.links.values()) if (s === "warning") warnings++;
 	return (
 		<div class="summary" role="status">
 			{ev.blocked.size > 0 && (
@@ -227,6 +226,7 @@ export function Canvas() {
 	// Edits that leave sizes and structure alone (typing a name, most status
 	// changes) skip the layout entirely.
 	const layoutInput = useMemo(() => {
+		void fontsReady; // not read, but the sizes below change with it
 		const groups = new Set(
 			visible.filter(
 				(id) => expanded.has(id) && childrenOf(idx, id).length,
