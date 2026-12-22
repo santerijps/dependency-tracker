@@ -1,6 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Fragment } from "preact";
-import type { Box } from "../layout/layout";
 import { childrenOf } from "../model/graph";
 import { statusOption } from "../model/status";
 import type { GraphNode, NodeType, Workspace } from "../model/types";
@@ -73,53 +72,44 @@ function textWidth(text: string, font: string): number {
 	return measureCtx.measureText(text).width;
 }
 
-const ROW_MIN = 320;
-const ROW_MAX = 640;
-/** Indent per level inside an open node, matching --indent in the CSS. */
-const ROW_INDENT = 16;
-
-/** What a row's second line says: type, description and always-shown values. */
-function rowDetail(ws: Workspace, node: GraphNode): string {
-	const { type, rows } = cardProps(ws, node);
-	return [
-		type?.name,
-		node.description,
-		// An imported endpoint is named after its method and path: don't repeat them.
-		...rows
-			.filter(([, v]) => !node.name.includes(v))
-			.map(([k, v]) => `${k}: ${v}`),
-	]
-		.filter(Boolean)
-		.join(" · ");
-}
-
-/** Width a row (or an open node's header) needs, matching .node-row in the CSS. */
-export function rowWidth(ws: Workspace, id: string, depth: number): number {
+/** Width an expanded node's header needs, matching .group-head's CSS. */
+export function groupHeaderWidth(
+	ws: Workspace,
+	id: string,
+	open?: number,
+): number {
 	const node = ws.nodes[id];
-	if (!node) return ROW_MIN;
-	const { idx, ev } = derive(ws);
-	const sans = '"Geist", system-ui, sans-serif';
+	if (!node) return 0;
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const option = statusOption(ws, node);
-	let top = textWidth(node.name || "Untitled", `600 14px ${sans}`) + 8 + 22;
-	if (childrenOf(idx, id).length) top += 34;
-	if (option)
-		top +=
-			textWidth(
-				option.label + openSuffix(ev.unfinished.get(id)?.length),
-				`500 12.5px ${sans}`,
-			) + 42;
-	if (Object.keys(nodeIssues(ws, node)).length) top += 44;
-	let bottom = Math.min(
-		280,
-		textWidth(rowDetail(ws, node), `400 12.5px ${sans}`),
-	);
-	if (ev.blocked.has(id)) bottom += 84;
-	if (ev.completion.has(id)) bottom += 84;
-	if (ev.workability.has(id)) bottom += 112;
-	// Padding, the expand button's column and the indent.
-	const width = 24 + 28 + depth * ROW_INDENT + Math.max(top, bottom);
-	// In steps, so that typing a name doesn't move the canvas at every letter.
-	return Math.min(ROW_MAX, Math.max(ROW_MIN, Math.ceil(width / 20) * 20));
+	const sans = '"Geist", system-ui, sans-serif';
+	const { ev } = derive(ws);
+	let w = 20 + 28 + 24; // padding, collapse button, info
+	let items = 3;
+	if (ev.workability.has(id)) {
+		w += 104; // "75% workable"
+		items++;
+	}
+	if (ev.completion.has(id)) {
+		w += 76; // "40% done"
+		items++;
+	}
+	w += textWidth(node.name || "Untitled", `600 14.5px ${sans}`);
+	if (type) {
+		w += textWidth(type.name, '500 12px "Geist Mono", monospace') + 14;
+		items++;
+	}
+	if (option) {
+		w +=
+			textWidth(option.label + openSuffix(open), `500 12.5px ${sans}`) +
+			34;
+		items++;
+	}
+	if (Object.keys(nodeIssues(ws, node)).length) {
+		w += 36;
+		items++;
+	}
+	return w + items * 8 + 4;
 }
 
 /** Shown after the status when a node marked done still has unfinished children. */
@@ -370,91 +360,46 @@ export function CardNode({ id }: NodeProps) {
 	);
 }
 
-/** Where the layout put a row: how deep, and whether its children are shown. */
-export interface RowData extends Record<string, unknown> {
-	open: Box["open"];
-	row: boolean;
-	depth: number;
-}
-
-/**
- * A child listed inside an open node, or an open node itself with its header.
- * Both share one row, so a node stays put when it opens and closes.
- */
-export function RowNode({ id, data, height }: NodeProps) {
-	const { ws, idx, ev } = useDerived();
+export function GroupNode({ id }: NodeProps) {
+	const { ws, ev } = useDerived();
 	const node = ws.nodes[id];
 	if (!node) return null;
-	const { open, row, depth } = data as RowData;
-	const kids = childrenOf(idx, id).length;
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const workable = ev.workability.get(id);
 	const done = ev.completion.get(id);
 	const blocked = ev.blocked.has(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
-	const detail = rowDetail(ws, node);
-	const cls = [
-		row ? "in-list" : "group",
-		open && "is-open",
-		open === "flow" && "flow",
-		blocked && "blk",
-	].filter(Boolean);
 	return (
-		<div
-			class={cls.join(" ")}
-			style={{ "--depth": depth, "--height": `${height ?? 0}px` }}
-			{...(open ? {} : peekHandlers(id))}
-		>
+		<div class={`group${blocked ? " blk" : ""}`}>
 			<Handles />
-			<div class="node-row">
-				{kids > 0 && (
-					<button
-						type="button"
-						class="exp nodrag"
-						aria-label={
-							open
-								? `Collapse ${node.name}`
-								: `Expand ${node.name}, ${children(kids)}`
-						}
-						aria-expanded={!!open}
-						onClick={(e) => {
-							e.stopPropagation();
-							toggleExpand(id);
-						}}
-					>
-						<Icon name={open ? "down" : "right"} />
-					</button>
+			<div class="group-head">
+				<button
+					type="button"
+					class="exp nodrag"
+					aria-label={`Collapse ${node.name}`}
+					aria-expanded="true"
+					onClick={(e) => {
+						e.stopPropagation();
+						toggleExpand(id);
+					}}
+				>
+					<Icon name="down" />
+				</button>
+				{type && <span class="chip">{type.name}</span>}
+				<b>{node.name || "Untitled"}</b>
+				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
+				<BadTag count={bad} />
+				{blocked && (
+					<span class="blk-tag">
+						<Icon name="blocked" />
+						Blocked
+					</span>
 				)}
-				<div class="row-line">
-					<b title={node.name}>{node.name || "Untitled"}</b>
-					{kids > 0 && (
-						<span class="row-kids" title={children(kids)}>
-							{kids}
-						</span>
-					)}
-					<PeekButton id={id} name={node.name} />
-					<span class="grow" />
-					<StatusPill
-						ws={ws}
-						node={node}
-						open={ev.unfinished.get(id)}
-					/>
-					<BadTag count={bad} />
-				</div>
-				<div class="row-line sub">
-					<span class="row-detail">{detail}</span>
-					{blocked && (
-						<span class="blk-tag">
-							<Icon name="blocked" />
-							Blocked
-						</span>
-					)}
-					{done !== undefined && (
-						<Pct value={done} what="done" word />
-					)}
-					{workable !== undefined && (
-						<Pct value={workable} what="workable" word />
-					)}
-				</div>
+				{done !== undefined && <Pct value={done} what="done" word />}
+				{workable !== undefined && (
+					<Pct value={workable} what="workable" word />
+				)}
+				<PeekButton id={id} name={node.name} />
 			</div>
 		</div>
 	);

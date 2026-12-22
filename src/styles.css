@@ -460,8 +460,7 @@ button {
 
 .selected > .card,
 .selected > .group,
-.hl > .card,
-.hl > .group {
+.hl > .card {
 	border-color: var(--acc);
 	box-shadow: 0 0 0 3px var(--acc);
 }
@@ -556,188 +555,52 @@ button {
 	background: var(--acc);
 }
 
-/* ---------- open nodes and their rows (match rowWidth() in nodes.tsx) ---------- */
-
-/*
- * An open node is one panel. Its children are rows as wide as the panel at every
- * depth: nesting shows as an indent and guide lines, never as a box in a box.
- */
 .group {
 	height: 100%;
-	border: 1px solid var(--line);
+	border: 1.5px solid var(--line);
 	border-radius: 10px;
-	background: var(--card);
-	box-shadow: var(--shadow);
+	background: color-mix(in srgb, var(--sunk) 75%, transparent);
 }
 
 .group.blk {
 	border-color: var(--block);
 }
 
-.in-list {
-	--indent: calc(var(--depth) * 16px);
-	position: relative;
-	height: 100%;
-	background: var(--card);
-}
-
-/* Room for the cards of children that link to each other. */
-.flow {
-	background: var(--sunk);
-}
-
-.node-row {
-	position: relative;
-	display: grid;
-	grid-template: 20px 17px / 22px minmax(0, 1fr);
-	align-content: center;
-	column-gap: 6px;
-	height: 52px;
-	padding-inline: calc(12px + var(--indent, 0px)) 12px;
-	border-radius: 9px 9px 0 0;
-	cursor: pointer;
-}
-
-.group > .node-row {
-	background: var(--sunk);
-}
-
-.in-list > .node-row {
-	border-radius: 0;
-	/* One guide line per level, under the expand button of each open ancestor. */
-	background: repeating-linear-gradient(
-			to right,
-			transparent 0 11px,
-			var(--line) 11px 12px,
-			transparent 12px 16px
-		)
-		12px 0 / var(--indent) 100% no-repeat var(--card);
-}
-
-/* The separator starts at the text, so it doesn't cut the guide lines. */
-.in-list > .node-row::before {
-	content: "";
-	position: absolute;
-	inset: 0 0 auto calc(12px + var(--indent));
-	border-top: 1px solid var(--soft);
-}
-
-.react-flow__node:hover > .in-list > .node-row {
-	background-color: var(--sunk);
-}
-
-.in-list.blk > .node-row {
-	box-shadow: inset 3px 0 var(--block);
-}
-
-.selected > .in-list,
-.hl > .in-list,
-.connecting .react-flow__node:hover > .in-list {
-	/* Drawn inside: the rows above and below would cover an outer ring. */
-	&::after {
-		content: "";
-		position: absolute;
-		inset: 0;
-		border: 2px solid var(--acc);
-		border-radius: 4px;
-		pointer-events: none;
-	}
-}
-
-.react-flow__node:has(> .in-list):focus-visible {
-	outline-offset: -3px;
-}
-
-.react-flow__node.dim > .in-list {
-	color: var(--mut);
-}
-
-.react-flow__node.dim > .in-list .pill,
-.react-flow__node.dim > .in-list .blk-tag {
-	filter: grayscale(1);
-}
-
-.node-row .exp {
-	grid-area: 1 / 1;
-	width: 22px;
-	height: 22px;
-	min-height: 0;
-	padding: 0;
-	justify-content: center;
-	border-color: transparent;
-	background: none;
-}
-
-.node-row .exp:hover {
-	background: var(--accbg);
-	color: var(--acc);
-}
-
-.row-line {
-	grid-column: 2;
+.group-head {
 	display: flex;
 	align-items: center;
 	gap: 8px;
+	height: 44px;
+	padding: 0 10px;
+	border-bottom: 1px solid var(--line);
+	background: var(--card);
+	border-radius: 10px 10px 0 0;
+	cursor: pointer;
 }
 
-.row-line b {
-	font-size: 14px;
-	font-weight: 600;
+.group-head b {
+	font-size: 14.5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	/* Shrinks last: the chip and status give way first. */
+	flex: 0 0.1 auto;
+	min-width: 4ch;
+	margin-right: auto;
+}
+
+/* When space runs out the chip and status give way before the name does. */
+.group-head .chip,
+.group-head .pill {
+	flex: 0 4 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.row-line .grow {
-	flex: 1;
-}
-
-.row-line .pill,
-.row-line .pct,
-.row-line .blk-tag {
+.group-head .pct {
 	flex: none;
-}
-
-.row-line.sub {
-	font-size: 12.5px;
-	color: var(--mut);
-}
-
-.row-detail {
-	flex: 1;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.row-kids {
-	flex: none;
-	min-width: 20px;
-	padding: 0 6px;
-	border-radius: 999px;
-	background: var(--soft);
-	color: var(--mut);
-	font: 500 11.5px/18px var(--mono);
-	text-align: center;
-}
-
-/*
- * Links to an open node meet its header, not its middle, where they would seem
- * to belong to one of the rows. Dropping on the body still connects to it.
- */
-.is-open > .react-flow__handle.target {
-	height: 52px;
-}
-
-.is-open > .react-flow__handle.target::after {
-	content: "";
-	position: absolute;
-	inset: 0 0 auto;
-	height: var(--height);
-}
-
-.is-open > .react-flow__handle.source {
-	top: 26px;
 }
 
 /* ---------- edges ---------- */
@@ -1979,6 +1842,10 @@ table.pt {
 		position: absolute;
 		inset: -9px;
 	}
+}
+
+.group-head .info {
+	margin-left: 2px;
 }
 
 .bad-tag {

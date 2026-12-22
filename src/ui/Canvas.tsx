@@ -27,9 +27,9 @@ import {
 import { EmptyState, LinkHint } from "./chrome";
 import { EdgeMarkers, LinkEdge, type LinkEdgeData } from "./edges";
 import { Icon } from "./icons";
-import { CardNode, RowNode, cardSize, rowWidth, type RowData } from "./nodes";
+import { CardNode, GroupNode, cardSize, groupHeaderWidth } from "./nodes";
 
-const nodeTypes = { card: CardNode, row: RowNode };
+const nodeTypes = { card: CardNode, group: GroupNode };
 const edgeTypes = { link: LinkEdge };
 const ANIMATION_MS = 180;
 
@@ -75,9 +75,6 @@ function useAnimatedBoxes(
 								y: lerp(was.y, to.y, ease),
 								width: lerp(was.width, to.width, ease),
 								height: lerp(was.height, to.height, ease),
-								open: to.open,
-								row: to.row,
-								depth: to.depth,
 							}
 						: to,
 				);
@@ -179,7 +176,7 @@ function Summary() {
 
 export function Canvas() {
 	const chromeHidden = useStore((s) => s.chromeHidden);
-	const { ws, idx } = useDerived();
+	const { ws, idx, ev } = useDerived();
 	const expanded = useStore((s) => s.expanded);
 	const selection = useStore((s) => s.selection);
 	const focus = useStore((s) => s.focus);
@@ -205,30 +202,41 @@ export function Canvas() {
 				(id) => expanded.has(id) && childrenOf(idx, id).length,
 			),
 		);
-		const cards = new Map(visible.map((id) => [id, cardSize(ws, id)]));
+		const sizes = new Map(
+			visible.map((id) => [
+				id,
+				groups.has(id)
+					? {
+							width:
+								groupHeaderWidth(
+									ws,
+									id,
+									ev.unfinished.get(id)?.length,
+								) + (ev.blocked.has(id) ? 80 : 0),
+							height: 0,
+						}
+					: cardSize(ws, id),
+			]),
+		);
 		const input: LayoutInput = {
 			nodes: visible,
 			parentOf: (id) => ws.nodes[id]?.parentId,
 			expanded: groups,
-			cardSize: (id) => cards.get(id) ?? cardSize(ws, id),
-			rowWidth: (id, depth) => rowWidth(ws, id, depth),
+			cardSize: (id) => sizes.get(id) ?? cardSize(ws, id),
+			groupWidth: (id) => sizes.get(id)?.width ?? 0,
 			edges,
 		};
 		const key = [
 			visible
 				.map((id) => {
-					const card = cards.get(id)!;
-					const parentId = ws.nodes[id]?.parentId ?? "";
-					// Only nodes inside another, and open ones, are drawn as rows.
-					const row =
-						parentId || groups.has(id) ? rowWidth(ws, id, 0) : 0;
-					return `${id}<${parentId}${groups.has(id) ? "+" : ""}${card.width}x${card.height},${row}`;
+					const size = sizes.get(id)!;
+					return `${id}<${ws.nodes[id]?.parentId ?? ""}${groups.has(id) ? "+" : ""}${Math.ceil(size.width)}x${size.height}`;
 				})
 				.join(" "),
 			edges.map((e) => e.id).join(" "),
 		].join("|");
 		return { input, key };
-	}, [ws, idx, visible, edges, expanded]);
+	}, [ws, idx, ev, visible, edges, expanded]);
 	const inputRef = useRef(layoutInput.input);
 	inputRef.current = layoutInput.input;
 
@@ -333,22 +341,19 @@ export function Canvas() {
 			const box = boxes.get(id);
 			const node = ws.nodes[id];
 			if (!box || !node) continue;
-			const { open, row = false, depth = 0 } = box;
+			const isGroup = expanded.has(id) && childrenOf(idx, id).length > 0;
 			const parentId =
 				node.parentId && boxes.has(node.parentId)
 					? node.parentId
 					: undefined;
 			const hl = highlightedNodes.has(id);
-			const type = open || row ? "row" : "card";
+			const type = isGroup ? "group" : "card";
 			const selected = selection?.kind === "node" && selection.id === id;
-			const className = `${hl ? "hl" : ""}${dimming && !hl && !open ? " dim" : ""}`;
+			const className = `${hl ? "hl" : ""}${dimming && !hl && !isGroup ? " dim" : ""}`;
 			const prev = nodeCache.current.get(id);
 			const same =
 				prev &&
 				prev.type === type &&
-				prev.data.open === open &&
-				prev.data.row === row &&
-				prev.data.depth === depth &&
 				prev.position.x === box.x &&
 				prev.position.y === box.y &&
 				prev.parentId === parentId &&
@@ -364,7 +369,7 @@ export function Canvas() {
 						type,
 						position: { x: box.x, y: box.y },
 						parentId,
-						data: { open, row, depth } satisfies RowData,
+						data: {},
 						width: box.width,
 						height: box.height,
 						// The size is known from the layout; saying so keeps React Flow
