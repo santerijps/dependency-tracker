@@ -109,14 +109,14 @@ describe("status", () => {
 		expect(ev.blocked.has("pay-card")).toBe(true);
 	});
 
-	test("doability matches the sketch: 50%, 100%, 75%", () => {
-		expect(ev.doability.get("checkout")).toBe(50);
-		expect(ev.doability.get("search")).toBe(100);
-		expect(ev.doability.get("web")).toBe(75);
+	test("workability matches the sketch: 50%, 100%, 75%", () => {
+		expect(ev.workability.get("checkout")).toBe(50);
+		expect(ev.workability.get("search")).toBe(100);
+		expect(ev.workability.get("web")).toBe(75);
 	});
 
 	test("a node with its own blocked requirement is 0%", () => {
-		expect(ev.doability.get("mobile")).toBe(0);
+		expect(ev.workability.get("mobile")).toBe(0);
 	});
 
 	test("a target with no status and no children is unknown", () => {
@@ -167,8 +167,8 @@ describe("status", () => {
 		const e = evaluate(local, idx);
 		expect(e.unfinished.get("checkout")).toEqual(["pay-card"]);
 		expect(e.links.get("x")).toBe("warning");
-		// Its doability comes from its children again: Pay with card is blocked.
-		expect(e.doability.get("checkout")).toBe(50);
+		// Its workability comes from what's left inside: Pay with card is blocked.
+		expect(e.workability.get("checkout")).toBe(0);
 	});
 
 	test("unfinished work counts at every level", () => {
@@ -195,7 +195,7 @@ describe("status", () => {
 		const e = evaluate(local, idx);
 		expect(e.unfinished.has("checkout")).toBe(false);
 		expect(e.links.get("x")).toBe("met");
-		expect(e.doability.get("checkout")).toBe(100);
+		expect(e.workability.has("checkout")).toBe(false);
 	});
 
 	test("children with no status don't hold a done parent back", () => {
@@ -216,6 +216,39 @@ describe("status", () => {
 		expect(e.completion.get("payments")).toBe(0);
 		// A node with no status and nothing inside has no completion.
 		expect(e.completion.has("mobile")).toBe(false);
+	});
+
+	test("workability: done children don't count, only the work that is left", () => {
+		const e = evaluate(
+			withValues({ guest: { "story-status": "done" } }),
+			idx,
+		);
+		expect(e.workability.has("guest")).toBe(false);
+		// Pay with card is all that's left, and it is blocked.
+		expect(e.workability.get("checkout")).toBe(0);
+		expect(e.workability.get("web")).toBe(50);
+	});
+
+	test("workability: a done node has none, even with a blocked requirement", () => {
+		const e = evaluate(
+			withValues({ "pay-card": { "story-status": "done" } }),
+			idx,
+		);
+		expect(e.blocked.has("pay-card")).toBe(true);
+		expect(e.workability.has("pay-card")).toBe(false);
+		expect(e.workability.get("checkout")).toBe(100);
+	});
+
+	test("workability: an unfinished parent with only done children is workable itself", () => {
+		const e = evaluate(
+			withValues({
+				checkout: { "feature-status": "in-progress" },
+				"pay-card": { "story-status": "done" },
+				guest: { "story-status": "done" },
+			}),
+			idx,
+		);
+		expect(e.workability.get("checkout")).toBe(100);
 	});
 
 	test("cycles are detected and blocked", () => {

@@ -10,7 +10,7 @@ link — without drilling down by hand.
 
 **User:** one person, daily, on desktop or tablet. A few hundred to ~2,000 nodes per workspace.
 
-**Success:** opening a workspace shows at a glance what is blocked, how doable each part is,
+**Success:** opening a workspace shows at a glance what is blocked, how workable each part is,
 and one click on any link shows the exact chain of dependencies behind it.
 
 ## Concepts
@@ -33,7 +33,7 @@ and one click on any link shows the exact chain of dependencies behind it.
   children, and the layout reflows with a short animation (off under `prefers-reduced-motion`).
   Collapsing hides the children again.
 - Each node card shows: name, description, properties marked "always show", status, and
-  doability %. A badge shows the child count when collapsed.
+  workability % (unless done). A badge shows the child count when collapsed.
 - **Quick peek:** hidden properties appear on hover (desktop) or via the node's info button (tablet).
 
 ### Links
@@ -58,7 +58,7 @@ and one click on any link shows the exact chain of dependencies behind it.
 - Changing a type after nodes use it: values that no longer fit are kept and flagged as invalid
   on the node until fixed. Removing a property removes its values (with undo).
 
-### Status, blocking and doability
+### Status, blocking and workability
 
 - A type may mark one enum property as its **status property**. Each option maps to
   `done`, `partial` or `not done`.
@@ -72,12 +72,13 @@ and one click on any link shows the exact chain of dependencies behind it.
        form greys out done options while children are unfinished.
     4. A base node with no status and no children → **unknown** (shown as a warning, not blocking).
 - A node is **blocked** if any of its own `requires` links is blocked.
-- **Doability:**
-    - Done node (with all its children done): 100%.
+- **Workability** (how much of the remaining work nothing blocks right now):
+    - Done node (with all its children done): none, and no Workable bar. There is no work left.
     - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
     - Leaf: 0% if blocked, else 100%.
-    - Otherwise: the mean of its children's doability, each child weighted equally.
-- **Completion** (how far the work has got, shown as a "Done" bar beside "Doable"):
+    - Otherwise: the mean of its unfinished children's workability, each child weighted equally. Done
+      children are left out; if every child is done but the node itself isn't, 100%.
+- **Completion** (how far the work has got, shown as a "Done" bar beside "Workable"):
     - Leaf: from its status meaning: done 100%, partly done 50%, not done 0%.
     - Parent: the mean of its children's completion, each child weighted equally; children with
       nothing to measure (no status anywhere below them) are left out.
@@ -161,7 +162,7 @@ and one click on any link shows the exact chain of dependencies behind it.
    export/import. _Done:_ a workspace survives reload and an export/import round trip.
 4. **Node types** — type editor, all property kinds, validated forms, always-show, quick peek.
    _Done:_ create a "Service" type and nodes of it with validation.
-5. **Status and rules** — status mapping, blocking, doability, condition builder, rough markers,
+5. **Status and rules** — status mapping, blocking, workability, condition builder, rough markers,
    "needs" labels. _Done:_ sketch shows 50% / 100% / 75%; staging/prod rule shows a warning.
 6. **Search and polish** — palette, hideable panels, shortcuts, tablet touch, a11y pass.
    _Done:_ `/` finds a hidden node; whole app usable by keyboard.

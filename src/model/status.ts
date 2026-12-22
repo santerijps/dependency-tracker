@@ -13,8 +13,12 @@ export interface Evaluation {
 	links: Map<string, LinkState>;
 	/** Nodes with at least one blocked `requires` link of their own. */
 	blocked: Set<string>;
-	/** 0 to 100 for every node. */
-	doability: Map<string, number>;
+	/**
+	 * 0 to 100: the share of a node's remaining work that nothing blocks right
+	 * now. Done nodes have no work left, so they are left out, both here and
+	 * from their parent's mean.
+	 */
+	workability: Map<string, number>;
 	/** Links that are part of a `requires` cycle. */
 	cyclic: Set<string>;
 	/** Links decided by their rules: index of the matching rule, -1 for the fallback. */
@@ -201,24 +205,25 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		if (state === "blocked") blocked.add(link.from);
 	}
 
-	const doability = new Map<string, number>();
-	const doable = (id: string): number => {
-		const cached = doability.get(id);
-		if (cached !== undefined) return cached;
-		doability.set(id, 0); // guards against malformed parent loops
-		const node = ws.nodes[id];
-		const kids = childrenOf(idx, id);
-		let value = 100;
-		if (node && statusMeaning(ws, node) === "done" && !unfinished.has(id))
-			value = 100;
-		else if (blocked.has(id)) value = 0;
-		else if (kids.length)
-			value =
-				kids.reduce((sum, kid) => sum + doable(kid), 0) / kids.length;
-		doability.set(id, value);
+	const workability = new Map<string, number>();
+	const visited = new Set<string>(); // also guards against malformed parent loops
+	const workable = (id: string): number | undefined => {
+		if (visited.has(id)) return workability.get(id);
+		visited.add(id);
+		// Finished work is no longer there to be worked on, blocked or not.
+		if (satisfies(id) === "met") return undefined;
+		const values = childrenOf(idx, id)
+			.map(workable)
+			.filter((v) => v !== undefined);
+		const value = blocked.has(id)
+			? 0
+			: values.length
+				? values.reduce((a, b) => a + b, 0) / values.length
+				: 100;
+		workability.set(id, value);
 		return value;
 	};
-	for (const id of Object.keys(ws.nodes)) doable(id);
+	for (const id of Object.keys(ws.nodes)) workable(id);
 
 	const completion = new Map<string, number>();
 	const measured = new Set<string>(); // also guards against malformed parent loops
@@ -242,7 +247,7 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		completion,
 		links,
 		blocked,
-		doability,
+		workability,
 		cyclic,
 		ruleHit,
 		unfinished,

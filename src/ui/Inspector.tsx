@@ -402,7 +402,7 @@ function LinkPaths({ linkIds }: { linkIds: string[] }) {
 				<h3>Effect</h3>
 				<ul class="list">
 					{effect.map((id) => {
-						const d = ev.doability.get(id) ?? 100;
+						const w = ev.workability.get(id);
 						return (
 							<li key={id}>
 								<button
@@ -413,9 +413,11 @@ function LinkPaths({ linkIds }: { linkIds: string[] }) {
 									{name(ws, id)}
 								</button>
 								<span
-									class={`pill ${d < 34 ? "block" : d < 100 ? "warn" : "met"}`}
+									class={`pill ${w === undefined || w === 100 ? "met" : w < 34 ? "block" : "warn"}`}
 								>
-									{pct(d)}
+									{w === undefined
+										? "Done"
+										: `${pct(w)} workable`}
 								</span>
 							</li>
 						);
@@ -579,9 +581,11 @@ function NodeEditor({ id }: { id: string }) {
 							{pct(ev.completion.get(id)!)} done
 						</span>
 					)}
-					<span class="pill">
-						{pct(ev.doability.get(id) ?? 100)} doable
-					</span>
+					{ev.workability.has(id) && (
+						<span class="pill">
+							{pct(ev.workability.get(id)!)} workable
+						</span>
+					)}
 				</div>
 				{type && type.properties.length === 0 && (
 					<p class="muted">
