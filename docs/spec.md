@@ -80,47 +80,149 @@ and one click on any link shows the exact chain of dependencies behind it.
 - Changing a type after nodes use it: values that no longer fit are kept and flagged as invalid
   on the node until fixed. Removing a property removes its values (with undo).
 
-### Status, blocking and workability
+### Node rules
 
-- A type may mark one enum property as its **status property**; the node's first type with one counts. Each option maps to
-  `done`, `partial` or `not done`.
-- A `requires` link evaluates to **met**, **warning** or **blocked**:
-    1. If the link has rules, the first matching rule decides; otherwise its fallback.
-    2. Otherwise the target's status: `done` → met, `partial` → warning, `not done` → blocked.
-    3. If the target has no status but has children: met when all its children are met.
-       3a. A node can't be done while any of its children is not done (partly done or not done,
-       their own children counted the same way). If its status says done anyway, it counts as
-       partly done. Children with no status and no children don't hold it back. The status
-       form greys out done options while children are unfinished.
-    4. A base node with no status and no children → **unknown** (neutral: not a warning, not counted, no status icon on
-       the link).
-- A node is **blocked** if any of its own `requires` links is blocked.
-- **Workability** (how much of the remaining work nothing blocks right now):
-    - Done node (with all its children done): none. There is no work left.
-    - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
-    - Leaf: 0% if blocked, else 100%.
-    - Otherwise: the mean of its unfinished children's workability, each child weighted equally. Done
-      children are left out; if every child is done but the node itself isn't, 100%.
-    - Shown in the inspector only; the graph shows readiness instead.
-- **Readiness** ("1 of 3 ready" on a node): how many of the node's own `requires` links are met. Unknown
-  links don't count. Shown only on an unfinished node that requires at least one node with a status.
-- **Blocked inside** ("2 blocked inside" on a parent): how many nodes at any depth inside it are blocked.
-  Shown only when there are any.
-- **Completion** (how far the work has got, shown as a "Done" bar):
-    - Leaf: from its status meaning: done 100%, partly done 50%, not done 0%.
-    - Parent: the mean of its children's completion, each child weighted equally; children with
-      nothing to measure (no status anywhere below them) are left out.
-    - A node with nothing to measure shows no Done bar.
-- `requires` cycles are detected and flagged; links in a cycle evaluate to blocked.
+This section is the complete set of rules for nodes and the `requires` links between them, as the app
+works now. Change it together with the code (`src/model/status.ts`, `rules.ts`, `schema.ts`, `edit.ts`).
 
-### Condition builder (per link)
+#### Structure
 
-- Ordered list of rules: `if <condition> then met | warning | blocked`, plus a fallback.
-- A condition is an AND/OR group of clauses and nested groups.
-- Clause: `target.<property> <operator> <value>`, where value is a literal or a property of the
-  dependent node (e.g. `target.version ≥ dependent.minVersion`).
-- Operators by kind: equals, not equals, one of, not one of, <, ≤, >, ≥, before, after,
-  contains, is empty, is set.
+- A node has at most one parent. It can't be moved into itself or anything inside it. A node without a
+  parent is top-level.
+- A node can't require itself, and a second link from the same dependent to the
+  same dependency can't be created. Refining a link doesn't check for that second link.
+- Deleting a node deletes everything inside it and every link from or to any of those nodes.
+- A node has any number of types, in order, and the properties of all of them. Without a type it is a base
+  node. Adding a type keeps all values and puts it before the default types; a default type goes last.
+- Removing a type from a node, or deleting the type, clears only the values of that type's properties.
+- A node the user creates starts with the default types, those marked "Add to new nodes". Imported nodes
+  don't get them.
+- A value that doesn't fit its property (wrong kind, out of range, not an option, or missing though
+  required) puts a warning tag on the node. It has no effect on progress or blocking.
+
+#### Status
+
+- A type may mark one dropdown (single enum) property as its **status property**.
+- Each option of it counts as **done**, **partly done** or **not done**. An option may have no meaning
+  yet; the type editor warns about it.
+- The meaning, not the label, decides everything below. In the type editor the meaning follows common
+  names ("Done", "In progress", "To do") until the user picks another. Other new options start without a
+  meaning. An option with a name like "Done" that counts as not done gets a warning.
+- Only one type gives a node its status: the first of its types that has a status property. The status
+  properties of its other types are ordinary properties, even while the first one is empty. Putting another
+  type first can therefore change the status.
+- A node **has a status** when that property's selected option has a meaning. A node whose types have no
+  status property, an empty status and an option without a meaning all count as no status.
+
+#### Progress
+
+Every node has one progress, worked out from the bottom of the tree up. The first row that fits decides:
+
+| Node                                                   | Progress    |
+| ------------------------------------------------------ | ----------- |
+| Status is not done                                     | not done    |
+| Status is partly done                                  | partly done |
+| Status is done, and a child is partly done or not done | partly done |
+| Status is done otherwise                               | done        |
+| No status, and a child is not done                     | not done    |
+| No status, and a child is partly done                  | partly done |
+| No status, and a child is unknown                      | unknown     |
+| No status, and every child is done                     | done        |
+| No status and no children                              | unknown     |
+
+- So a node's own status wins over its children, except that it can't be done before they are. Unknown
+  children don't hold it back.
+- A node marked done with unfinished children shows its status as a warning with their number
+  ("Done · 2 open"). The form greys out done options while children are unfinished.
+- Finishing all children doesn't finish a parent that has a status of its own.
+- What a node requires never changes its progress: a node with a blocked requirement can still be marked
+  done.
+
+#### Links: met, warning, blocked or unknown
+
+The first of these that applies decides the state of a `requires` link:
+
+1. The link is part of a cycle of `requires` links → **blocked**, whatever its rules say.
+2. The link has rules and one matches → the outcome of the first that does.
+3. The link has rules, none matches, and it has a fallback → the fallback.
+4. The dependency's progress:
+
+| Dependency  | Link    |
+| ----------- | ------- |
+| done        | met     |
+| partly done | blocked |
+| not done    | blocked |
+| unknown     | unknown |
+
+- A **warning** comes only from a rule or a fallback. It doesn't block, but it isn't met either.
+- An **unknown** link is neutral: it doesn't block, isn't counted and has no status icon.
+- Only the dependency's progress counts, not whether the dependency is itself blocked.
+- A rolled-up link shows the worst state of the links in it: blocked, then warning, unknown, met.
+
+#### Blocked
+
+- A node is **blocked** when at least one of its own `requires` links is blocked.
+- Blocking doesn't spread through the tree: a blocked child doesn't make its parent blocked, nor a
+  blocked parent its children. The parent shows **"2 blocked inside"** instead: the number of blocked
+  nodes at any depth in it, left out when there are none.
+- A done node with a blocked link still shows as blocked and is still counted.
+- The summary on the canvas counts all blocked nodes and all links with a warning, hidden ones included.
+
+#### Readiness ("1 of 3 ready")
+
+- The number of the node's own links that are met, out of those that aren't unknown. A link with a warning
+  counts as not ready.
+- Shown only when the node isn't done and at least one node it requires has a status of its own.
+
+#### Completion (the "Done" bar)
+
+- A node with measured children: the mean of their completion, each weighted equally. Children with nothing
+  to measure are left out. The node's own status isn't used.
+- Any other node with a status: done 100%, partly done 50%, not done 0%.
+- Otherwise there is nothing to measure, and no bar.
+- Completion never decides blocking; progress does. A parent whose children are all done shows 100% but
+  still blocks its dependents until its own status is done.
+
+#### Workability
+
+How much of the remaining work nothing blocks right now. The first that applies decides:
+
+1. The node is done → no workability, as there is no work left.
+2. The node is blocked → 0%.
+3. It has children that aren't done → the mean of their workability, each weighted equally.
+4. Otherwise → 100%.
+
+- So once everything it requires is done, a node without unfinished children is 100% workable. Warnings and
+  unknown links don't lower workability.
+- A blocked parent is 0% whatever is inside it, but its children keep their own workability.
+- Shown in the side panel only; the graph shows readiness instead.
+
+#### Link rules (condition builder)
+
+- A link has an ordered list of rules, `if <condition> then met | warning | blocked`, and an optional
+  fallback for when none matches. The fallback has no effect on a link without rules.
+- A condition is a group in which all (AND) or any (OR) of the items must hold. Items are clauses and
+  nested groups.
+- Clause: `target.<property> <operator> <value>`. The target is the dependency. The value is fixed or a
+  property of the dependent node; on both sides, the properties of all the node's types can be used (e.g. `target.version ≥ dependent.minVersion`).
+- Operators by property kind; "is empty" and "is set" work on every kind:
+
+| Kind         | Other operators                                 |
+| ------------ | ----------------------------------------------- |
+| Text, URL    | equals, doesn't equal, contains                 |
+| Long text    | contains                                        |
+| Number       | equals, doesn't equal, <, ≤, >, ≥               |
+| Yes / no     | equals                                          |
+| Dropdown     | equals, doesn't equal, is one of, is not one of |
+| Multi-select | contains                                        |
+| Date         | equals, is before, is after                     |
+| JSON schema  | none                                            |
+
+- Text is compared without regard to case or surrounding spaces, and options by their labels.
+- When either side is empty, every operator except "is empty" and "is set" fails, "doesn't equal" and
+  "is not one of" included.
+- A rule with an unfinished part (an empty group, no property, no value, or a property that no longer
+  exists) never matches.
 
 ### Workspaces
 

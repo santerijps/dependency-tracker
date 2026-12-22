@@ -122,6 +122,38 @@ describe("status", () => {
 		expect(ev.blocked.has("pay-card")).toBe(true);
 	});
 
+	test("a partly done dependency blocks; a done one leaves the dependent fully workable", () => {
+		const run = (status: string) => {
+			const local = withValues({ guest: { "story-status": status } });
+			local.links = {
+				x: { id: "x", from: "search-box", to: "guest", needs: "" },
+			};
+			return evaluate(local, idx);
+		};
+		const doing = run("doing");
+		expect(doing.links.get("x")).toBe("blocked");
+		expect(doing.blocked.has("search-box")).toBe(true);
+		expect(doing.workability.get("search-box")).toBe(0);
+		expect(doing.completion.get("guest")).toBe(50);
+		const done = run("done");
+		expect(done.links.get("x")).toBe("met");
+		expect(done.blocked.has("search-box")).toBe(false);
+		expect(done.workability.get("search-box")).toBe(100);
+		expect(done.readiness.get("search-box")).toEqual({ met: 1, total: 1 });
+	});
+
+	test("a dependency without status blocks while a child is partly done", () => {
+		const local = withValues({
+			guest: { "story-status": "doing" },
+			"pay-card": { "story-status": "done" },
+		});
+		local.nodes.checkout = { ...local.nodes.checkout!, values: {} };
+		local.links = {
+			x: { id: "x", from: "mobile", to: "checkout", needs: "" },
+		};
+		expect(evaluate(local, idx).links.get("x")).toBe("blocked");
+	});
+
 	test("workability matches the sketch: 50%, 100%, 75%", () => {
 		expect(ev.workability.get("checkout")).toBe(50);
 		expect(ev.workability.get("search")).toBe(100);
@@ -179,7 +211,7 @@ describe("status", () => {
 		};
 		const e = evaluate(local, idx);
 		expect(e.unfinished.get("checkout")).toEqual(["pay-card"]);
-		expect(e.links.get("x")).toBe("warning");
+		expect(e.links.get("x")).toBe("blocked");
 		// Its workability comes from what's left inside: Pay with card is blocked.
 		expect(e.workability.get("checkout")).toBe(0);
 	});
@@ -276,7 +308,7 @@ describe("status", () => {
 			links: Object.fromEntries(links.map((l) => [l.id, l])),
 		});
 		expect(ev.readiness.get("payments")).toEqual({ met: 1, total: 1 });
-		// A warning isn't met, and Mobile app has no status, so it doesn't count.
+		// Partly done isn't met, and Mobile app has no status, so it doesn't count.
 		const mixed = withLinks(
 			link("guest", "identity"),
 			link("guest", "search-box"),
