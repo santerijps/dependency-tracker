@@ -4,7 +4,8 @@
 	"type": "module",
 	"scripts": {
 		"dev": "bun ./src/index.html",
-		"build": "rm -rf dist && bun build ./src/index.html --outdir dist --minify --splitting"
+		"build": "rm -rf dist && bun build ./src/index.html --outdir dist --minify --splitting && bun build ./scripts/check-workspace.ts --target node --outfile dist/check-workspace.mjs",
+		"check-workspace": "bun ./scripts/check-workspace.ts"
 	},
 	"dependencies": {
 		"@xyflow/react": "^13.1.0",

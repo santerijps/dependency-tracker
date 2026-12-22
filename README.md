@@ -22,6 +22,19 @@ Press `?` in the app for the full list.
 | `C`                          | Collapse all open nodes                        |
 | `Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z` | Undo, redo                                     |
 
+## Let an AI agent make the graph
+
+An AI agent can collect information from any source and write a workspace file for you to import.
+
+1. In the app, choose _Copy instructions for AI_ in the workspace menu and paste them to the agent.
+   They are also in [docs/agent-guide.md](docs/agent-guide.md).
+2. The agent writes a JSON file and checks it with `bun run check-workspace <file>`. The deployed
+   app also serves the checker as one file for Node, `check-workspace.mjs`.
+3. Import the file. If anything would be dropped or hidden, the app lists it first, and you can copy the
+   list back to the agent.
+
+To update a graph, export it and give the file to the agent. An import always creates a new workspace.
+
 ## Develop
 
 Needs [Bun](https://bun.com) 1.5 or later.
@@ -34,13 +47,14 @@ bun install
 bun run dev
 ```
 
-| Command         | What it does                  |
-| --------------- | ----------------------------- |
-| `bun fmt`       | Format everything             |
-| `bun lint`      | Lint                          |
-| `bun check`     | Type-check                    |
-| `bun test`      | Run the tests in `test/`      |
-| `bun run build` | Production build into `dist/` |
+| Command                          | What it does                  |
+| -------------------------------- | ----------------------------- |
+| `bun fmt`                        | Format everything             |
+| `bun lint`                       | Lint                          |
+| `bun check`                      | Type-check                    |
+| `bun test`                       | Run the tests in `test/`      |
+| `bun run build`                  | Production build into `dist/` |
+| `bun run check-workspace <file>` | Check a workspace JSON file   |
 
 ## Deploy
 
