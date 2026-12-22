@@ -35,6 +35,8 @@ export interface NodeType {
 	name: string;
 	properties: PropertyDef[];
 	statusPropertyId?: string;
+	/** A default type: nodes the user creates start with it. */
+	addToNew?: boolean;
 }
 
 export type JsonValue =
@@ -52,7 +54,8 @@ export interface GraphNode {
 	id: string;
 	name: string;
 	description: string;
-	typeId?: string;
+	/** The types it is made of, most specific first. Without any it is a base node. */
+	typeIds: string[];
 	/** The `has` relationship: a node has at most one parent. */
 	parentId?: string;
 	values: Record<string, PropertyValue>;

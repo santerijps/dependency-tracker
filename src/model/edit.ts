@@ -33,7 +33,7 @@ export function addNode(
 		id,
 		name: fields.name ?? "",
 		description: fields.description ?? "",
-		typeId: fields.typeId,
+		typeIds: fields.typeIds ?? [],
 		parentId:
 			fields.parentId && ws.nodes[fields.parentId]
 				? fields.parentId

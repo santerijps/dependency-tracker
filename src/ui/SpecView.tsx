@@ -10,6 +10,7 @@ import {
 	type SpecRow,
 } from "../model/apiView";
 import { ancestors } from "../model/graph";
+import { nodeProperties } from "../model/schema";
 import { select, setState, useStore } from "../state/store";
 import { Icon } from "./icons";
 
@@ -299,8 +300,7 @@ export function SpecDialog({ id }: { id: string }) {
 		ref.current?.close();
 		select({ kind: "node", id });
 		setState({ editingSpec: id, dialog: null });
-		const type = node.typeId ? ws.types[node.typeId] : undefined;
-		const first = type?.properties.find(isSpecField);
+		const first = nodeProperties(ws, node).find(isSpecField);
 		// The form is drawn on the next frame.
 		requestAnimationFrame(() => {
 			if (first) document.getElementById(`v-${id}-${first.id}`)?.focus();

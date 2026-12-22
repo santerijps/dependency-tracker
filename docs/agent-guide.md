@@ -64,7 +64,8 @@ is done" all become `{ "from": "B", "to": "A" }`.
   ask about the others.
 - When sources disagree, don't quietly pick one. Use the most recent, and tell the user.
 
-**Ids** are any text, unique among nodes, among links and among types. Make them short, readable and
+**Ids** are any text, unique among nodes, among links, among types and among the properties of all types.
+Make them short, readable and
 based on the thing itself, such as `payments-api`, so they stay the same next time.
 
 ## Update an existing workspace
@@ -81,7 +82,7 @@ done.
 ```json
 {
 	"format": "dependency-tracker",
-	"version": 1,
+	"version": 2,
 	"workspace": {
 		"name": "Web shop",
 		"types": [
@@ -118,13 +119,13 @@ done.
 				"id": "web-shop",
 				"name": "Web shop",
 				"description": "Where customers order",
-				"typeId": "work",
+				"typeIds": ["work"],
 				"values": { "work-source": "docs/overview.md" }
 			},
 			{
 				"id": "checkout",
 				"name": "Checkout",
-				"typeId": "work",
+				"typeIds": ["work"],
 				"parentId": "web-shop",
 				"values": {
 					"work-status": "todo",
@@ -134,7 +135,7 @@ done.
 			{
 				"id": "payments-service",
 				"name": "Payments service",
-				"typeId": "work",
+				"typeIds": ["work"],
 				"values": {
 					"work-status": "doing",
 					"work-source": "Interview with the platform team"
@@ -160,14 +161,14 @@ that aren't listed here are ignored, so don't invent any. Leave out optional fie
 
 ### Node
 
-| Field         |          | Value                                                |
-| ------------- | -------- | ---------------------------------------------------- |
-| `id`          | required | Text                                                 |
-| `name`        | expected | Short name, shown on the card                        |
-| `description` | optional | One sentence, shown on the card                      |
-| `typeId`      | optional | Id of a type. Without a type, a node has no `values` |
-| `parentId`    | optional | Id of the node it is part of                         |
-| `values`      | optional | Object: **property id** → value                      |
+| Field         |          | Value                                                                         |
+| ------------- | -------- | ----------------------------------------------------------------------------- |
+| `id`          | required | Text                                                                          |
+| `name`        | expected | Short name, shown on the card                                                 |
+| `description` | optional | One sentence, shown on the card                                               |
+| `typeIds`     | optional | List of type ids, most specific first. Without a type, a node has no `values` |
+| `parentId`    | optional | Id of the node it is part of                                                  |
+| `values`      | optional | Object: **property id** → value                                               |
 
 ### Link
 
@@ -182,11 +183,17 @@ that aren't listed here are ignored, so don't invent any. Leave out optional fie
 
 ### Type
 
-| Field              |          | Value                                                      |
-| ------------------ | -------- | ---------------------------------------------------------- |
-| `id`, `name`       | required | Text                                                       |
-| `properties`       | optional | List of properties, in the order they are shown            |
-| `statusPropertyId` | optional | Id of one of its `enum` properties, which gives the status |
+| Field              |          | Value                                                                                                      |
+| ------------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
+| `id`, `name`       | required | Text                                                                                                       |
+| `properties`       | optional | List of properties, in the order they are shown                                                            |
+| `statusPropertyId` | optional | Id of one of its `enum` properties, which gives the status                                                 |
+| `addToNew`         | optional | `true` if nodes the user creates in the app start with this type. It adds nothing to the nodes in the file |
+
+A node can have several types, and then has the properties of all of them. Use this for facts that nodes of
+different kinds share: a "Tracked" type with a status and a source, next to "Service" or "Team". The first
+type names the node on its card. The status comes from the first type that has a `statusPropertyId`, so
+let only one of a node's types have one.
 
 ### Property
 
@@ -271,8 +278,8 @@ one that the dependent node asks for. Otherwise it is blocked.
 }
 ```
 
-- `propertyId` is a property of the `to` node's type. An operand `from` `dependent` names a property of
-  the `from` node's type.
+- `propertyId` is a property of one of the `to` node's types. An operand `from` `dependent` names a
+  property of one of the `from` node's types.
 - `match` is `all` or `any`. A group's `items` are clauses or more groups.
 - `empty` and `set` need no `operand`. For `in` and `notIn`, `value` is a list of option ids.
 

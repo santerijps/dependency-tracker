@@ -3,8 +3,14 @@ import { Fragment } from "preact";
 import type { Box } from "../layout/layout";
 import { childrenOf } from "../model/graph";
 import { statusOption } from "../model/status";
-import type { GraphNode, NodeType, Workspace } from "../model/types";
-import { nodeIssues } from "../model/schema";
+import type { GraphNode, Workspace } from "../model/types";
+import {
+	nodeIssues,
+	nodeProperties,
+	nodeTypes,
+	propertyLabels,
+	statusType,
+} from "../model/schema";
 import {
 	derive,
 	getState,
@@ -15,21 +21,21 @@ import {
 } from "../state/store";
 import { children, formatValue, meaningClass, pct } from "./format";
 import { Icon } from "./icons";
+import { TypeChip, typeText } from "./TypeChip";
 
 export const CARD_WIDTH = 248;
 
-function cardProps(
-	ws: Workspace,
-	node: GraphNode,
-): { type?: NodeType; rows: [string, string][] } {
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
+/** The always-shown properties with a value, less the status, which has a pill. */
+function cardRows(ws: Workspace, node: GraphNode): [string, string][] {
+	const statusId = statusType(ws, node)?.statusPropertyId;
+	const labels = propertyLabels(ws, node);
 	const rows: [string, string][] = [];
-	for (const prop of type?.properties ?? []) {
-		if (!prop.alwaysShow || prop.id === type?.statusPropertyId) continue;
+	for (const prop of nodeProperties(ws, node)) {
+		if (!prop.alwaysShow || prop.id === statusId) continue;
 		const text = formatValue(prop, node.values[prop.id]);
-		if (text) rows.push([prop.name, text]);
+		if (text) rows.push([labels.get(prop.id) ?? prop.name, text]);
 	}
-	return { type, rows };
+	return rows;
 }
 
 /** Text width inside a card, with some slack for rounding. */
@@ -37,7 +43,7 @@ const CARD_TEXT = CARD_WIDTH - 30;
 
 /** Without a type there is nothing to show above the name, so that row is left out. */
 function isBare(ws: Workspace, node: GraphNode): boolean {
-	return !node.typeId || !ws.types[node.typeId];
+	return nodeTypes(ws, node).length === 0;
 }
 
 /** Room the info button takes beside the name when there is no row above it. */
@@ -72,13 +78,11 @@ function insideText(ev: Ev, id: string): string | undefined {
 /** Width that shows the type, status and flags above a name in full. */
 function headWidth(ws: Workspace, node: GraphNode): number {
 	const { ev } = derive(ws);
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const type = typeText(ws, node);
 	const option = statusOption(ws, node);
 	const parts = [22]; // the info button
 	if (type)
-		parts.push(
-			textWidth(type.name, '500 11.5px "Geist Mono", monospace') + 14,
-		);
+		parts.push(textWidth(type, '500 11.5px "Geist Mono", monospace') + 14);
 	if (option)
 		parts.push(
 			textWidth(
@@ -103,7 +107,7 @@ export function cardSize(
 	const node = ws.nodes[id];
 	if (!node) return { width: CARD_WIDTH, height: 96 };
 	const lines = descLines(node);
-	const { rows } = cardProps(ws, node);
+	const rows = cardRows(ws, node);
 	const { idx, ev } = derive(ws);
 	const facts =
 		Number(ev.completion.has(id)) +
@@ -149,7 +153,7 @@ export function headerWidth(ws: Workspace, id: string): number {
 	const node = ws.nodes[id];
 	if (!node) return 0;
 	const { idx, ev } = derive(ws);
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const type = typeText(ws, node);
 	const option = statusOption(ws, node);
 	const parent = node.parentId ? ws.nodes[node.parentId] : undefined;
 	// Padding, the expand button and the info button.
@@ -171,7 +175,7 @@ export function headerWidth(ws: Workspace, id: string): number {
 		parts.push(
 			Math.min(
 				CHIP_MAX,
-				textWidth(type.name, '500 12px "Geist Mono", monospace') + 14,
+				textWidth(type, '500 12px "Geist Mono", monospace') + 14,
 			),
 		);
 	if (option)
@@ -208,7 +212,7 @@ function cellNameWidth(ws: Workspace, node: GraphNode): number {
 
 /** Always-shown values, less those already in the name, as in "GET /path". */
 function cellRowsOf(ws: Workspace, node: GraphNode): [string, string][] {
-	return cardProps(ws, node).rows.filter(([, v]) => !node.name.includes(v));
+	return cardRows(ws, node).filter(([, v]) => !node.name.includes(v));
 }
 
 /** Width a cell needs for its name to fit on one line, within reason. */
@@ -428,7 +432,8 @@ export function CardNode({ id }: NodeProps) {
 	const { ws, idx, ev } = useDerived();
 	const node = ws.nodes[id];
 	if (!node) return null;
-	const { type, rows } = cardProps(ws, node);
+	const type = typeText(ws, node);
+	const rows = cardRows(ws, node);
 	const kids = childrenOf(idx, id).length;
 	const blocked = ev.blocked.has(id);
 	const done = ev.completion.get(id);
@@ -442,7 +447,7 @@ export function CardNode({ id }: NodeProps) {
 			<Handles />
 			{type && (
 				<div class="card-head">
-					<span class="chip">{type.name}</span>
+					<TypeChip ws={ws} node={node} />
 					<span class="grow" />
 					{!below && status}
 					<BadTag count={bad} />
@@ -556,7 +561,7 @@ export function CellNode({ id, data }: NodeProps) {
 	const node = ws.nodes[id];
 	if (!node) return null;
 	const place = data as PlaceData;
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const type = typeText(ws, node);
 	const rows = cellRowsOf(ws, node);
 	const blocked = ev.blocked.has(id);
 	const done = ev.completion.get(id);
@@ -570,7 +575,7 @@ export function CellNode({ id, data }: NodeProps) {
 			<Handles />
 			{type && (
 				<div class="card-head">
-					<span class="chip">{type.name}</span>
+					<TypeChip ws={ws} node={node} />
 					<PeekButton id={id} name={node.name} />
 					<span class="grow" />
 					<BadTag count={bad} />
@@ -620,7 +625,6 @@ export function BarNode({ id, data, height }: NodeProps) {
 	if (!node) return null;
 	const place = data as PlaceData;
 	const open = !!place.open;
-	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const parent = node.parentId ? ws.nodes[node.parentId] : undefined;
 	const kids = childrenOf(idx, id).length;
 	const done = ev.completion.get(id);
@@ -651,7 +655,7 @@ export function BarNode({ id, data, height }: NodeProps) {
 					<Icon name={open ? "down" : "right"} />
 					{!open && kids}
 				</button>
-				{type && <span class="chip">{type.name}</span>}
+				<TypeChip ws={ws} node={node} />
 				{parent && (
 					<span class="bar-path" title={`Part of ${parent.name}`}>
 						<span>{parent.name || "Untitled"}</span>

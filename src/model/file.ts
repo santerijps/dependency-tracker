@@ -16,9 +16,11 @@ import type {
 	StatusMeaning,
 	Workspace,
 } from "./types";
+import { uniquePropertyIds } from "./upgrade";
 
 export const FILE_FORMAT = "dependency-tracker";
-export const FILE_VERSION = 1;
+/** 2: a node has a list of types. Version 1, with one `typeId`, can still be read. */
+export const FILE_VERSION = 2;
 
 interface WorkspaceFile {
 	format: typeof FILE_FORMAT;
@@ -129,7 +131,16 @@ function parseType(t: Obj, i: number): NodeType {
 		statusPropertyId: properties.some((p) => p.id === statusPropertyId)
 			? statusPropertyId
 			: undefined,
+		addToNew: t.addToNew === true ? true : undefined,
 	};
+}
+
+/** Ids of a node's types. Version 1 files have a single `typeId`. */
+function parseTypeIds(n: Obj, where: string): string[] {
+	if (Array.isArray(n.typeIds))
+		return [...new Set(n.typeIds.filter((id) => typeof id === "string"))];
+	const typeId = optStr(n.typeId, `${where} type`);
+	return typeId ? [typeId] : [];
 }
 
 function parseNode(n: Obj, i: number): GraphNode {
@@ -142,7 +153,7 @@ function parseNode(n: Obj, i: number): GraphNode {
 		id: str(n.id, `${where} id`),
 		name: typeof n.name === "string" ? n.name : "",
 		description: typeof n.description === "string" ? n.description : "",
-		typeId: optStr(n.typeId, `${where} type`),
+		typeIds: parseTypeIds(n, where),
 		parentId: optStr(n.parentId, `${where} parent`),
 		values,
 	};
@@ -241,6 +252,11 @@ function parseLink(l: Obj, i: number): RequiresLink {
  * anything else malformed is an error. The result gets a fresh id.
  */
 export function parseWorkspaceFile(text: string): Workspace {
+	return uniquePropertyIds(readWorkspaceFile(text));
+}
+
+/** The same with every property id as in the file, even when types share one. */
+export function readWorkspaceFile(text: string): Workspace {
 	let data: unknown;
 	try {
 		data = JSON.parse(text);
@@ -275,7 +291,7 @@ export function parseWorkspaceFile(text: string): Workspace {
 			(!nodes[node.parentId] || node.parentId === node.id)
 		)
 			node.parentId = undefined;
-		if (node.typeId && !types[node.typeId]) node.typeId = undefined;
+		node.typeIds = node.typeIds.filter((id) => Object.hasOwn(types, id));
 	}
 	breakParentLoops(nodes);
 	const links: Workspace["links"] = {};

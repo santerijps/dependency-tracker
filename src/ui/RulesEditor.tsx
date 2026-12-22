@@ -17,6 +17,7 @@ import {
 	targetProperty,
 	type ClauseResult,
 } from "../model/rules";
+import { nodeProperties, propertyLabels } from "../model/schema";
 import type {
 	Clause,
 	Group,
@@ -77,10 +78,14 @@ function setItem(
 	);
 }
 
+/** The node's properties, named so that they can be told apart. */
 function propsOf(ws: Workspace, nodeId: string): PropertyDef[] {
 	const node = ws.nodes[nodeId];
-	const type = node?.typeId ? ws.types[node.typeId] : undefined;
-	return type?.properties ?? [];
+	const labels = propertyLabels(ws, node);
+	return nodeProperties(ws, node).map((p) => ({
+		...p,
+		name: labels.get(p.id) ?? p.name,
+	}));
 }
 
 function ResultMark({ result }: { result: ClauseResult }) {

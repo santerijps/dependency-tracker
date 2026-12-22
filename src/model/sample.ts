@@ -386,7 +386,7 @@ export function sampleWorkspace(): Workspace {
 			id,
 			name,
 			description,
-			typeId,
+			typeIds: typeId ? [typeId] : [],
 			parentId,
 			values: values ?? {},
 		};

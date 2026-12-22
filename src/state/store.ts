@@ -19,6 +19,7 @@ import {
 	type GraphIndex,
 } from "../model/graph";
 import { sampleWorkspace } from "../model/sample";
+import { defaultTypeIds } from "../model/schema";
 import { evaluate, type Evaluation } from "../model/status";
 import type { Workspace } from "../model/types";
 import {
@@ -570,7 +571,10 @@ export function togglePanel(): void {
 }
 
 export function createNode(parentId?: string): void {
-	const [next, id] = addNode(state.ws, { parentId });
+	const [next, id] = addNode(state.ws, {
+		parentId,
+		typeIds: defaultTypeIds(state.ws),
+	});
 	commit(next);
 	setState((s) => {
 		const expanded = new Set(s.expanded);

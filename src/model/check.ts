@@ -3,10 +3,10 @@ import {
 	KINDS,
 	MEANINGS,
 	OUTCOMES,
-	parseWorkspaceFile,
+	readWorkspaceFile,
 } from "./file";
 import { OP_LABEL, OPERATORS, takesOperand } from "./rules";
-import { hasOptions, isEmpty, validate } from "./schema";
+import { hasOptions, isEmpty, nodeProperties, validate } from "./schema";
 import { cyclicLinks } from "./status";
 import type {
 	Operator,
@@ -15,6 +15,7 @@ import type {
 	RequiresLink,
 	Workspace,
 } from "./types";
+import { uniquePropertyIds } from "./upgrade";
 
 export interface Problem {
 	/** error: something is lost or wrong. warning: allowed, but worth a look. */
@@ -38,7 +39,7 @@ type Report = (level: Problem["level"], where: string, text: string) => void;
 const FIELDS = {
 	file: ["format", "version", "workspace"],
 	workspace: ["id", "name", "nodes", "links", "types"],
-	type: ["id", "name", "properties", "statusPropertyId"],
+	type: ["id", "name", "properties", "statusPropertyId", "addToNew"],
 	property: [
 		"id",
 		"name",
@@ -50,7 +51,7 @@ const FIELDS = {
 		"max",
 	],
 	option: ["id", "label", "meaning"],
-	node: ["id", "name", "description", "typeId", "parentId", "values"],
+	node: ["id", "name", "description", "typeIds", "parentId", "values"],
 	link: ["id", "from", "to", "needs", "roughAccepted", "rules", "fallback"],
 	rule: ["id", "when", "then"],
 	group: ["kind", "id", "match", "items"],
@@ -143,8 +144,11 @@ function readItems(
 }
 
 function checkTypes(report: Report, types: unknown): void {
+	/** Property id → the first type with it. */
+	const owners = new Map<unknown, string>();
 	for (const { item: type, where } of readItems(report, "Type", types)) {
 		unknownFields(report, where, type, FIELDS.type);
+		wrongType(report, where, type, "boolean", ["addToNew"]);
 		if (typeof type.name !== "string")
 			report("error", where, "Needs a name.");
 		if (type.properties !== undefined && !Array.isArray(type.properties))
@@ -161,6 +165,16 @@ function checkTypes(report: Report, types: unknown): void {
 		);
 		for (const { item: prop, where: at } of props)
 			checkProperty(report, prop, at, prop.id === type.statusPropertyId);
+		for (const { item: prop, where: at } of props) {
+			const owner = owners.get(prop.id);
+			if (owner && owner !== where)
+				report(
+					"warning",
+					at,
+					`${owner} has a property with this id too, so this one would get a new id. Its values and rules are kept.`,
+				);
+			else if (typeof prop.id === "string") owners.set(prop.id, where);
+		}
 		const status = type.statusPropertyId;
 		if (status === undefined || status === null) continue;
 		const prop = props.find((p) => p.item.id === status)?.item;
@@ -245,7 +259,7 @@ function checkNodes(
 	const ids = new Set(nodes.map((n) => n.item.id));
 	for (const { item: node, where } of nodes) {
 		if (typeof node.id !== "string") continue;
-		const { parentId, typeId } = node;
+		const { parentId } = node;
 		if (typeof parentId === "string") {
 			if (parentId === node.id)
 				report("error", where, "Is its own parent.");
@@ -262,28 +276,41 @@ function checkNodes(
 					"Its parents form a loop, so it would move to the top level.",
 				);
 		}
-		const type =
-			typeof typeId === "string" && Object.hasOwn(ws.types, typeId)
-				? ws.types[typeId]
-				: undefined;
-		const values = isObj(node.values) ? node.values : {};
-		if (typeof typeId === "string" && !type) {
+		const listed: unknown[] = Array.isArray(node.typeIds)
+			? node.typeIds
+			: [node.typeId].filter((id) => id !== undefined && id !== null);
+		const missing = listed.filter(
+			(id) => typeof id !== "string" || !Object.hasOwn(ws.types, id),
+		);
+		for (const id of missing)
 			report(
 				"error",
 				where,
-				`Its type ${JSON.stringify(typeId)} doesn’t exist, so its values would be hidden.`,
+				`Its type ${JSON.stringify(id)} doesn’t exist, so its values would be hidden.`,
 			);
-			continue;
-		}
-		const props = type?.properties ?? [];
+		if (new Set(listed).size < listed.length)
+			report("warning", where, "Has the same type more than once.");
+		const values = isObj(node.values) ? node.values : {};
+		const props = propertiesOf(ws, node.id);
+		const shared = new Set(
+			props.map((p) => p.id).filter((id, i, all) => all.indexOf(id) < i),
+		);
+		for (const id of shared)
+			report(
+				"error",
+				where,
+				`Several of its types have a property with the id ${JSON.stringify(id)}, so only the first of them would get the value. Give each property its own id.`,
+			);
 		for (const [key, value] of Object.entries(values)) {
 			const prop = props.find((p) => p.id === key);
 			if (!prop) {
+				// It may belong to a missing type, which is already reported.
+				if (missing.length) continue;
 				report(
 					"error",
 					where,
-					type
-						? `${JSON.stringify(key)} isn’t a property id of its type, so the value would be hidden. Use: ${list(props.map((p) => p.id))}.`
+					listed.length
+						? `${JSON.stringify(key)} isn’t a property id of its types, so the value would be hidden. Use: ${list(props.map((p) => p.id))}.`
 						: `Has the value ${JSON.stringify(key)} but no type, so it would be hidden.`,
 				);
 				continue;
@@ -438,8 +465,7 @@ function checkGroup(
 }
 
 function propertiesOf(ws: Workspace, nodeId: string): PropertyDef[] {
-	const typeId = ws.nodes[nodeId]?.typeId;
-	return (typeId && ws.types[typeId]?.properties) || [];
+	return nodeProperties(ws, ws.nodes[nodeId]);
 }
 
 function checkClause(
@@ -525,7 +551,7 @@ export function checkWorkspaceFile(text: string): FileCheck {
 	let ws: Workspace | undefined;
 	let fatal: string | undefined;
 	try {
-		ws = parseWorkspaceFile(text);
+		ws = readWorkspaceFile(text);
 	} catch (e) {
 		if (!(e instanceof FileError)) throw e;
 		fatal = e.message;
@@ -539,7 +565,21 @@ export function checkWorkspaceFile(text: string): FileCheck {
 		checkTypes(report, w.types);
 		const nodes = readItems(report, "Node", w.nodes);
 		for (const { item, where } of nodes) {
-			unknownFields(report, where, item, FIELDS.node);
+			// Version 1 files give one type as "typeId".
+			const { typeId, ...fields } = item;
+			unknownFields(report, where, fields, FIELDS.node);
+			if (typeId !== undefined && item.typeIds !== undefined)
+				report(
+					"error",
+					where,
+					'Has both "typeIds" and "typeId"; put every type in "typeIds".',
+				);
+			if (item.typeIds !== undefined && !Array.isArray(item.typeIds))
+				report(
+					"error",
+					where,
+					'"typeIds" must be a list of type ids; it would be ignored.',
+				);
 			wrongType(report, where, item, "string", ["name", "description"]);
 			if (item.values !== undefined && !isObj(item.values))
 				report(
@@ -566,7 +606,7 @@ export function checkWorkspaceFile(text: string): FileCheck {
 	problems.sort(
 		(a, b) => Number(b.level === "error") - Number(a.level === "error"),
 	);
-	return { ws, problems };
+	return { ws: ws && uniquePropertyIds(ws), problems };
 }
 
 function count(n: number, one: string): string {

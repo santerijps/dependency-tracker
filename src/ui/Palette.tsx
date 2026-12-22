@@ -3,6 +3,7 @@ import { ancestors } from "../model/graph";
 import { goTo, setState, useStore } from "../state/store";
 import { Icon } from "./icons";
 import { searchNodes, type SearchHit } from "./search";
+import { TypeChip } from "./TypeChip";
 
 /** Moves keyboard focus to a node's card once the canvas has drawn it. */
 export function focusNode(id: string): void {
@@ -67,7 +68,6 @@ export function Palette() {
 	const row = (hit: SearchHit, i: number) => {
 		const node = ws.nodes[hit.id];
 		if (!node) return null;
-		const type = node.typeId ? ws.types[node.typeId] : undefined;
 		const path = ancestors(ws, hit.id);
 		const hidden = path.some((a) => !expanded.has(a));
 		const where = path.length
@@ -92,7 +92,7 @@ export function Palette() {
 				onMouseMove={() => setActive(i)}
 				onClick={() => choose(hit.id)}
 			>
-				{type && <span class="chip">{type.name}</span>}
+				<TypeChip ws={ws} node={node} />
 				<span class="res-main">
 					<span class="res-name">
 						{hit.field === "name" ? (
