@@ -17,7 +17,6 @@ import { children, formatValue, meaningClass, pct } from "./format";
 import { Icon } from "./icons";
 
 export const CARD_WIDTH = 248;
-const DESC_CHARS_PER_LINE = 34;
 
 function cardProps(
 	ws: Workspace,
@@ -33,18 +32,58 @@ function cardProps(
 	return { type, rows };
 }
 
-/** Workability, if the graph shows it: only for nodes that depend on one with a status. */
-function shownWorkability(
-	ev: ReturnType<typeof derive>["ev"],
-	id: string,
-): number | undefined {
-	return ev.tracked.has(id) ? ev.workability.get(id) : undefined;
+/** Text width inside a card, with some slack for rounding. */
+const CARD_TEXT = CARD_WIDTH - 30;
+
+/** Lines a card gives its name: a long one wraps once, then gets cut off. */
+function nameLines(node: GraphNode): number {
+	return textWidth(node.name || "Untitled", `600 15px ${SANS}`) > CARD_TEXT
+		? 2
+		: 1;
 }
 
-function descLines(description: string): number {
-	return description
-		? Math.min(2, Math.ceil(description.length / DESC_CHARS_PER_LINE))
-		: 0;
+function descLines({ description }: GraphNode): number {
+	if (!description) return 0;
+	return textWidth(description, `400 13px ${SANS}`) > CARD_TEXT ? 2 : 1;
+}
+
+type Ev = ReturnType<typeof derive>["ev"];
+
+/** What the graph says about a node's requirements, in words. */
+function readyText(ev: Ev, id: string): string | undefined {
+	const count = ev.readiness.get(id);
+	return count && `${count.met} of ${count.total} ready`;
+}
+
+function insideText(ev: Ev, id: string): string | undefined {
+	const count = ev.blockedInside.get(id);
+	return count ? `${count} blocked inside` : undefined;
+}
+
+/** Width that shows the type, status and flags above a name in full. */
+function headWidth(ws: Workspace, node: GraphNode): number {
+	const { ev } = derive(ws);
+	const type = node.typeId ? ws.types[node.typeId] : undefined;
+	const option = statusOption(ws, node);
+	const parts = [22]; // the info button
+	if (type)
+		parts.push(
+			textWidth(type.name, '500 11.5px "Geist Mono", monospace') + 14,
+		);
+	if (option)
+		parts.push(
+			textWidth(
+				option.label + openSuffix(ev.unfinished.get(node.id)?.length),
+				`500 12.5px ${SANS}`,
+			) + (option.meaning === "notDone" ? 18 : 36),
+		);
+	if (Object.keys(nodeIssues(ws, node)).length) parts.push(30);
+	return parts.reduce((sum, w) => sum + w + 6, 0);
+}
+
+/** A card's status gets a row of its own when it doesn't fit beside the type. */
+function statusBelow(ws: Workspace, node: GraphNode): boolean {
+	return !!statusOption(ws, node) && headWidth(ws, node) > CARD_TEXT;
 }
 
 /** Card size, matching the card's CSS so layout can run before anything is drawn. */
@@ -54,18 +93,21 @@ export function cardSize(
 ): { width: number; height: number } {
 	const node = ws.nodes[id];
 	if (!node) return { width: CARD_WIDTH, height: 96 };
-	const lines = descLines(node.description);
+	const lines = descLines(node);
 	const { rows } = cardProps(ws, node);
 	const { idx, ev } = derive(ws);
-	const meters =
+	const facts =
 		Number(ev.completion.has(id)) +
-		Number(shownWorkability(ev, id) !== undefined || ev.blocked.has(id));
+		Number(ev.readiness.has(id) || ev.blocked.has(id)) +
+		Number(ev.blockedInside.has(id));
 	// The expand button needs a row even when there is nothing to measure.
-	const footRows = Math.max(meters, childrenOf(idx, id).length ? 1 : 0);
+	const footRows = Math.max(facts, childrenOf(idx, id).length ? 1 : 0);
 	return {
 		width: CARD_WIDTH,
 		height:
 			96 +
+			(statusBelow(ws, node) ? 28 : 0) +
+			(nameLines(node) - 1) * 20 +
 			(footRows - 1) * 24 +
 			(lines ? 4 + lines * 17 : 0) +
 			(rows.length ? 4 + rows.length * 18 : 0),
@@ -86,6 +128,11 @@ function textWidth(text: string, font: string): number {
 const SANS = '"Geist", system-ui, sans-serif';
 /** Longest a parent's name gets in front of a child's, matching .bar-path's CSS. */
 const PATH_MAX = 150;
+/** What a long name asks for; it is cut off only when the header is narrower. */
+const NAME_MAX = 280;
+/** Longest a header's type and status get, matching .bar-head's CSS. */
+const CHIP_MAX = 140;
+const PILL_MAX = 220;
 
 /** Width a node's header bar needs, matching .bar-head's CSS. */
 export function headerWidth(ws: Workspace, id: string): number {
@@ -100,7 +147,10 @@ export function headerWidth(ws: Workspace, id: string): number {
 		28,
 		34 + String(childrenOf(idx, id).length).length * 8,
 		22,
-		textWidth(node.name || "Untitled", `600 14.5px ${SANS}`),
+		Math.min(
+			NAME_MAX,
+			textWidth(node.name || "Untitled", `600 14.5px ${SANS}`),
+		),
 	];
 	if (parent)
 		parts.push(
@@ -109,19 +159,28 @@ export function headerWidth(ws: Workspace, id: string): number {
 		);
 	if (type)
 		parts.push(
-			textWidth(type.name, '500 12px "Geist Mono", monospace') + 14,
+			Math.min(
+				CHIP_MAX,
+				textWidth(type.name, '500 12px "Geist Mono", monospace') + 14,
+			),
 		);
 	if (option)
 		parts.push(
-			textWidth(
-				option.label + openSuffix(ev.unfinished.get(id)?.length),
-				`500 12.5px ${SANS}`,
-			) + 34,
+			Math.min(
+				PILL_MAX,
+				textWidth(
+					option.label + openSuffix(ev.unfinished.get(id)?.length),
+					`500 12.5px ${SANS}`,
+				) + 38,
+			),
 		);
 	if (Object.keys(nodeIssues(ws, node)).length) parts.push(36);
 	if (ev.blocked.has(id)) parts.push(72);
 	if (ev.completion.has(id)) parts.push(76);
-	if (shownWorkability(ev, id) !== undefined) parts.push(104);
+	const ready = readyText(ev, id);
+	if (ready) parts.push(textWidth(ready, `600 12.5px ${SANS}`));
+	const inside = insideText(ev, id);
+	if (inside) parts.push(textWidth(inside, `600 12.5px ${SANS}`) + 17);
 	return Math.ceil(parts.reduce((sum, w) => sum + w + 8, 4));
 }
 
@@ -143,8 +202,19 @@ function cellRowsOf(ws: Workspace, node: GraphNode): [string, string][] {
 export function cellWidth(ws: Workspace, id: string): number {
 	const node = ws.nodes[id];
 	if (!node) return CELL_MIN;
-	const width = Math.ceil(cellNameWidth(node)) + CELL_PADDING;
-	return Math.min(CELL_MAX, Math.max(CELL_MIN, width));
+	const { ev } = derive(ws);
+	const ready = readyText(ev, id);
+	// These stay on one line, so they always get the room they need.
+	const facts =
+		(ev.blocked.has(id) ? 82 : 0) +
+		(ev.completion.has(id) ? 86 : 0) +
+		(ready ? textWidth(ready, `600 12.5px ${SANS}`) : 0);
+	const width = Math.max(
+		cellNameWidth(node),
+		headWidth(ws, node),
+		facts,
+	) + CELL_PADDING;
+	return Math.min(CELL_MAX, Math.max(CELL_MIN, Math.ceil(width)));
 }
 
 /** Height of a cell at a width, matching .cell's CSS. */
@@ -154,17 +224,16 @@ export function cellHeight(ws: Workspace, id: string, width: number): number {
 	const { ev } = derive(ws);
 	const lines = cellNameWidth(node) + CELL_PADDING > width ? 2 : 1;
 	const rows = cellRowsOf(ws, node).length;
-	const last =
-		node.description || (statusOption(ws, node) && hasMeters(ev, id));
-	return 45 + lines * 18 + (last ? 21 : 0) + (rows ? 4 + rows * 18 : 0);
+	const own = hasOwnLine(ev, id);
+	const under =
+		Number(!!node.description || (!own && ev.completion.has(id))) +
+		Number(own);
+	return 45 + lines * 18 + under * 21 + (rows ? 4 + rows * 18 : 0);
 }
 
-function hasMeters(ev: ReturnType<typeof derive>["ev"], id: string): boolean {
-	return (
-		ev.blocked.has(id) ||
-		ev.completion.has(id) ||
-		shownWorkability(ev, id) !== undefined
-	);
+/** Facts about requirements get a line of their own in a cell, under its description. */
+function hasOwnLine(ev: Ev, id: string): boolean {
+	return ev.blocked.has(id) || ev.readiness.has(id);
 }
 
 /** Shown after the status when a node marked done still has unfinished children. */
@@ -196,45 +265,57 @@ export function StatusPill({
 		>
 			{cls === "met" && <Icon name="ok" />}
 			{cls === "warn" && <Icon name="warn" />}
-			{option.label}
-			{openSuffix(open?.length)}
+			<span class="pill-text">{option.label}</span>
+			{open?.length ? (
+				<span class="pill-open">{openSuffix(open.length)}</span>
+			) : null}
 		</span>
 	);
 }
 
-function Bar({ value, done }: { value: number; done?: boolean }) {
+function Bar({ value }: { value: number }) {
 	return (
-		<span
-			class={`bar ${done ? "done" : value < 34 ? "lo" : value < 67 ? "mid" : ""}`}
-			aria-hidden="true"
-		>
+		<span class="bar" aria-hidden="true">
 			<i style={{ width: `${value}%` }} />
 		</span>
 	);
 }
 
-const PCT_TITLE = {
-	done: (v: number) =>
-		`${pct(v)} done: how complete this is, from its status or its children’s.`,
-	workable: (v: number) =>
-		`${pct(v)} workable: the share of the remaining work that nothing blocks right now. Work that’s already done doesn’t count.`,
-};
-
-/** A percentage, optionally followed by what it measures ("40% done"). */
-function Pct({
-	value,
-	what,
-	word,
-}: {
-	value: number;
-	what: "done" | "workable";
-	/** Write the measure after the number, where there is no row label. */
-	word?: boolean;
-}) {
+/** How complete a node is, with the word "done" where there is no row label. */
+function Done({ value, word }: { value: number; word?: boolean }) {
 	return (
-		<span class="pct" title={PCT_TITLE[what](value)}>
+		<span
+			class="pct"
+			title={`${pct(value)} done: how complete this is, from its status or its children’s.`}
+		>
 			{pct(value)}
-			{word && <small> {what}</small>}
+			{word && <small> done</small>}
+		</span>
+	);
+}
+
+/** "1 of 3 ready": how many of the nodes this one requires are. */
+function Ready({ ev, id }: { ev: Ev; id: string }) {
+	const count = ev.readiness.get(id);
+	if (!count) return null;
+	return (
+		<span
+			class={`ready${count.met === count.total ? " all" : ""}`}
+			title={`${count.met} of ${count.total} requirements met. Those with nothing to check don’t count.`}
+		>
+			{readyText(ev, id)}
+		</span>
+	);
+}
+
+/** "2 blocked inside": blocked nodes at any depth in this one. */
+function BlockedInside({ ev, id }: { ev: Ev; id: string }) {
+	const text = insideText(ev, id);
+	if (!text) return null;
+	return (
+		<span class="blk-tag in">
+			<Icon name="blocked" />
+			{text}
 		</span>
 	);
 }
@@ -338,25 +419,30 @@ export function CardNode({ id }: NodeProps) {
 	const { type, rows } = cardProps(ws, node);
 	const kids = childrenOf(idx, id).length;
 	const blocked = ev.blocked.has(id);
-	const workable = shownWorkability(ev, id);
 	const done = ev.completion.get(id);
-	const twoRows = done !== undefined && (blocked || workable !== undefined);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
+	const below = statusBelow(ws, node);
+	const status = (
+		<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
+	);
 	return (
 		<div class={`card${blocked ? " blk" : ""}`} {...peekHandlers(id)}>
 			<Handles />
 			<div class="card-head">
 				{type && <span class="chip">{type.name}</span>}
 				<span class="grow" />
-				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
+				{!below && status}
 				<BadTag count={bad} />
 				<PeekButton id={id} name={node.name} />
 			</div>
-			<b class="card-name">{node.name || "Untitled"}</b>
+			{below && <div class="card-status">{status}</div>}
+			<b class="card-name" style={{ WebkitLineClamp: nameLines(node) }}>
+				{node.name || "Untitled"}
+			</b>
 			{node.description && (
 				<p
 					class="card-desc"
-					style={{ WebkitLineClamp: descLines(node.description) }}
+					style={{ WebkitLineClamp: descLines(node) }}
 				>
 					{node.description}
 				</p>
@@ -375,30 +461,25 @@ export function CardNode({ id }: NodeProps) {
 				{done !== undefined && (
 					<>
 						<span class="meter-l">Done</span>
-						<Bar value={done} done />
-						<Pct value={done} what="done" />
+						<Bar value={done} />
+						<Done value={done} />
 					</>
 				)}
-				{blocked ? (
-					<span class="blk-tag meter-l">
-						<Icon name="blocked" />
-						Blocked
+				{(blocked || ev.readiness.has(id)) && (
+					<span class="foot-line">
+						{blocked && <BlockedTag />}
+						<Ready ev={ev} id={id} />
 					</span>
-				) : (
-					workable !== undefined && (
-						<span class="meter-l">Workable</span>
-					)
 				)}
-				{workable !== undefined && (
-					<>
-						<Bar value={workable} />
-						<Pct value={workable} what="workable" />
-					</>
+				{ev.blockedInside.has(id) && (
+					<span class="foot-line">
+						<BlockedInside ev={ev} id={id} />
+					</span>
 				)}
 				{kids > 0 && (
 					<button
 						type="button"
-						class={`exp nodrag${twoRows ? " two" : ""}`}
+						class="exp nodrag"
 						aria-label={`Expand ${node.name}, ${kids} children`}
 						aria-expanded="false"
 						onClick={(e) => {
@@ -458,9 +539,8 @@ export function CellNode({ id, data }: NodeProps) {
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const rows = cellRowsOf(ws, node);
 	const blocked = ev.blocked.has(id);
-	const workable = shownWorkability(ev, id);
 	const done = ev.completion.get(id);
-	const status = statusOption(ws, node);
+	const own = hasOwnLine(ev, id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
 	return (
 		<div
@@ -473,40 +553,21 @@ export function CellNode({ id, data }: NodeProps) {
 				<PeekButton id={id} name={node.name} />
 				<span class="grow" />
 				<BadTag count={bad} />
-				{status ? (
-					<StatusPill
-						ws={ws}
-						node={node}
-						open={ev.unfinished.get(id)}
-					/>
-				) : (
-					<>
-						{blocked && <BlockedTag />}
-						{workable !== undefined && (
-							<span class="cell-meter">
-								{!blocked && "Workable"}
-								<Bar value={workable} />
-								<Pct value={workable} what="workable" />
-							</span>
-						)}
-					</>
-				)}
+				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
 			</div>
 			<b class="cell-name">{breakable(node.name || "Untitled")}</b>
-			{(node.description || (status && hasMeters(ev, id))) && (
+			{(node.description || (!own && done !== undefined)) && (
 				<div class="cell-line">
 					<span class="cell-desc">{node.description}</span>
-					{status && (
-						<>
-							{blocked && <BlockedTag />}
-							{done !== undefined && (
-								<Pct value={done} what="done" word />
-							)}
-							{workable !== undefined && (
-								<Pct value={workable} what="workable" word />
-							)}
-						</>
-					)}
+					{!own && done !== undefined && <Done value={done} word />}
+				</div>
+			)}
+			{own && (
+				<div class="cell-line">
+					{blocked && <BlockedTag />}
+					<Ready ev={ev} id={id} />
+					<span class="grow" />
+					{done !== undefined && <Done value={done} word />}
 				</div>
 			)}
 			{rows.length > 0 && (
@@ -533,7 +594,6 @@ export function BarNode({ id, data, height }: NodeProps) {
 	const type = node.typeId ? ws.types[node.typeId] : undefined;
 	const parent = node.parentId ? ws.nodes[node.parentId] : undefined;
 	const kids = childrenOf(idx, id).length;
-	const workable = shownWorkability(ev, id);
 	const done = ev.completion.get(id);
 	const blocked = ev.blocked.has(id);
 	const bad = Object.keys(nodeIssues(ws, node)).length;
@@ -575,10 +635,9 @@ export function BarNode({ id, data, height }: NodeProps) {
 				<StatusPill ws={ws} node={node} open={ev.unfinished.get(id)} />
 				<BadTag count={bad} />
 				{blocked && <BlockedTag />}
-				{done !== undefined && <Pct value={done} what="done" word />}
-				{workable !== undefined && (
-					<Pct value={workable} what="workable" word />
-				)}
+				{done !== undefined && <Done value={done} word />}
+				<Ready ev={ev} id={id} />
+				<BlockedInside ev={ev} id={id} />
 			</div>
 		</div>
 	);

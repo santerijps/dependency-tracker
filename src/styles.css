@@ -324,6 +324,22 @@ button {
 	white-space: nowrap;
 	background: var(--soft);
 	color: var(--ink);
+	min-width: 0;
+}
+
+.pill-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pill > .icon,
+.pill-open {
+	flex: none;
+	white-space: pre;
+}
+
+.pill-open {
+	margin-left: -5px;
 }
 
 .pill .icon {
@@ -364,6 +380,8 @@ button {
 	border-radius: 5px;
 	padding: 1px 6px;
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .bar {
@@ -377,15 +395,7 @@ button {
 .bar i {
 	display: block;
 	height: 100%;
-	background: var(--met);
-}
-
-.bar.mid i {
-	background: var(--warn);
-}
-
-.bar.lo i {
-	background: var(--block);
+	background: var(--acc);
 }
 
 .pct {
@@ -430,11 +440,30 @@ button {
 	color: var(--block);
 	font-weight: 600;
 	font-size: 12.5px;
+	white-space: nowrap;
+	flex: none;
+}
+
+.blk-tag.in {
+	font-weight: 500;
 }
 
 .blk-tag .icon {
 	width: 13px;
 	height: 13px;
+}
+
+.ready {
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--mut);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ready.all {
+	color: var(--met);
 }
 
 /* ---------- cards (match cardSize() in nodes.tsx) ---------- */
@@ -474,18 +503,36 @@ button {
 	flex: none;
 }
 
-.card-head .grow {
+.card-status {
+	display: flex;
+	height: 24px;
+	flex: none;
+}
+
+.card-head .grow,
+.cell-line .grow {
 	flex: 1;
+}
+
+/* A long type leaves room for the status, which is cut off last. */
+.card-head .chip {
+	flex: none;
+	max-width: 40%;
+}
+
+.card-head .chip:not(:has(~ .pill)) {
+	flex: 0 1 auto;
+	max-width: none;
 }
 
 .card-name {
 	font-weight: 600;
 	font-size: 15px;
 	line-height: 20px;
-	height: 20px;
 	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
 	flex: none;
 }
 
@@ -494,6 +541,7 @@ button {
 	color: var(--mut);
 	font-size: 13px;
 	line-height: 17px;
+	overflow-wrap: anywhere;
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	overflow: hidden;
@@ -502,7 +550,7 @@ button {
 
 .props {
 	display: grid;
-	grid-template-columns: auto 1fr;
+	grid-template-columns: fit-content(45%) minmax(0, 1fr);
 	gap: 0 10px;
 	margin: 0;
 	font-size: 12.5px;
@@ -512,6 +560,9 @@ button {
 
 .props dt {
 	color: var(--mut);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .props dd {
@@ -540,20 +591,21 @@ button {
 	font-size: 12px;
 }
 
-.card-foot .blk-tag.meter-l {
-	color: var(--block);
+.foot-line {
+	grid-column: 1 / 4;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
 }
 
 .card-foot .exp {
 	grid-column: 4;
+	grid-row: 1;
 }
 
-.card-foot .exp.two {
+.card-foot:has(> .foot-line) .exp {
 	grid-row: 1 / span 2;
-}
-
-.bar.done i {
-	background: var(--acc);
 }
 
 /* ---------- open nodes (match headerWidth() and cellHeight() in nodes.tsx) ---------- */
@@ -675,8 +727,17 @@ button {
 .bar-head .chip,
 .bar-head .pill,
 .bar-head .pct,
-.bar-head .blk-tag {
+.bar-head .ready,
+.bar-head .exp {
 	flex: none;
+}
+
+.bar-head .chip {
+	max-width: 140px;
+}
+
+.bar-head .pill {
+	max-width: 220px;
 }
 
 .bar-head .exp {
@@ -735,29 +796,11 @@ button {
 	color: var(--mut);
 }
 
-.cell-line .pct,
-.cell-line .blk-tag {
-	flex: none;
-}
-
 .cell-desc {
 	flex: 1;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.cell-meter {
-	flex: none;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	font-size: 12px;
-	color: var(--mut);
-}
-
-.cell-meter .bar {
-	width: 56px;
 }
 
 /* Drawn inside: an outer ring would be covered by the neighbours. */
@@ -897,7 +940,12 @@ button {
 	height: 12px;
 }
 
+.edge-label > :not(.edge-text) {
+	flex: none;
+}
+
 .edge-text {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -2123,6 +2171,12 @@ table.pt {
 	gap: 4px 14px;
 }
 
+.peek-h h3,
+.peek-desc {
+	overflow-wrap: anywhere;
+}
+
+.peek .props dt,
 .peek .props dd {
 	white-space: normal;
 	overflow-wrap: anywhere;

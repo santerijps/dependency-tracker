@@ -165,7 +165,7 @@ function Summary() {
 	const { ev } = useDerived();
 	let warnings = 0;
 	for (const s of ev.links.values())
-		if (s === "warning" || s === "unknown") warnings++;
+		if (s === "warning") warnings++;
 	return (
 		<div class="summary" role="status">
 			{ev.blocked.size > 0 && (
@@ -203,6 +203,12 @@ export function Canvas() {
 	// Where nodes are drawn right now, for keeping the anchor in place.
 	const current = useRef<Map<string, Box> | undefined>(undefined);
 
+	// Text is measured to size nodes, so measure again once the fonts are in.
+	const [fontsReady, setFontsReady] = useState(false);
+	useEffect(() => {
+		void document.fonts?.ready.then(() => setFontsReady(true));
+	}, []);
+
 	// What the layout needs, and a key that changes only when the result could.
 	// Edits that leave sizes and structure alone (typing a name, most status
 	// changes) skip the layout entirely.
@@ -234,7 +240,7 @@ export function Canvas() {
 					// of its name, which its header width follows.
 					const inside =
 						parentId || groups.has(id)
-							? `,${headerWidth(ws, id)},${cellHeight(ws, id, 0)}`
+							? `,${headerWidth(ws, id)},${cellWidth(ws, id)},${cellHeight(ws, id, 0)}`
 							: "";
 					const kids = childrenOf(idx, id).length ? "*" : "";
 					return `${id}<${parentId}${groups.has(id) ? "+" : kids}${card.width}x${card.height}${inside}`;
@@ -243,7 +249,7 @@ export function Canvas() {
 			edges.map((e) => e.id).join(" "),
 		].join("|");
 		return { input, key };
-	}, [ws, idx, visible, edges, expanded]);
+	}, [ws, idx, visible, edges, expanded, fontsReady]);
 	const inputRef = useRef(layoutInput.input);
 	inputRef.current = layoutInput.input;
 

@@ -251,19 +251,44 @@ describe("status", () => {
 		expect(e.workability.get("checkout")).toBe(100);
 	});
 
-	test("workability is shown only for nodes that require one with a status", () => {
-		expect([...ev.tracked].sort()).toEqual([
-			"mobile",
-			"pay-card",
-			"payments",
-			"search",
-		]);
-		// Mobile app has no status, so requiring it doesn't count.
-		const local: Workspace = {
+	test("readiness counts met requirements, only where one has a status", () => {
+		const link = (from: string, to: string) => ({
+			id: `${from}-${to}`,
+			from,
+			to,
+			needs: "",
+		});
+		const withLinks = (...links: ReturnType<typeof link>[]): Workspace => ({
 			...ws,
-			links: { x: { id: "x", from: "guest", to: "mobile", needs: "" } },
-		};
-		expect(evaluate(local, idx).tracked.size).toBe(0);
+			links: Object.fromEntries(links.map((l) => [l.id, l])),
+		});
+		expect(ev.readiness.get("payments")).toEqual({ met: 1, total: 1 });
+		// A warning isn't met, and Mobile app has no status, so it doesn't count.
+		const mixed = withLinks(
+			link("guest", "identity"),
+			link("guest", "search-box"),
+			link("guest", "payments"),
+			link("guest", "mobile"),
+		);
+		expect(evaluate(mixed, idx).readiness.get("guest")).toEqual({
+			met: 1,
+			total: 3,
+		});
+		expect(
+			evaluate(withLinks(link("guest", "mobile")), idx).readiness.size,
+		).toBe(0);
+		// Done nodes have nothing left to get ready for.
+		expect(
+			evaluate(withLinks(link("identity", "inventory")), idx).readiness
+				.size,
+		).toBe(0);
+	});
+
+	test("blocked nodes are counted in every parent above them", () => {
+		expect([...ev.blockedInside].sort()).toEqual([
+			["checkout", 1],
+			["web", 1],
+		]);
 	});
 
 	test("cycles are detected and blocked", () => {

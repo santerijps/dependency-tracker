@@ -80,7 +80,14 @@ export function LinkEdge(props: EdgeProps) {
 					aria-label={`${edge.rolledUp ? "Rolled-up link" : "Link"}: ${from} requires ${to}. ${STATE_LABEL[state]}.`}
 					onClick={onClick}
 				>
-					<Icon name={STATE_ICON[state]} />
+					{state !== "unknown" ? (
+						<Icon name={STATE_ICON[state]} />
+					) : (
+						// Nothing to report; the icon only keeps the label from being empty.
+						!label &&
+						!edge.rolledUp &&
+						!rough && <Icon name="link" />
+					)}
 					{label && <span class="edge-text">{label}</span>}
 					{edge.rolledUp && <span class="cnt">×{links.length}</span>}
 					{rough && <span class="rough">≈ refine</span>}
