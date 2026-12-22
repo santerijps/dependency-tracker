@@ -48,7 +48,7 @@ is done" all become `{ "from": "B", "to": "A" }`.
 | Meaning   | Whatever requires the node is |
 | --------- | ----------------------------- |
 | `done`    | not held back                 |
-| `partial` | shown with a warning          |
+| `partial` | blocked                       |
 | `notDone` | blocked                       |
 
 - If the sources don't give a status, leave the value out. The app shows it as unknown. Don't guess.
@@ -75,7 +75,7 @@ you have no newer information about, because the user may have changed it by han
 
 ## Example
 
-A complete file. Its checkout shows a warning, because it requires a payments service that is only partly
+A complete file. Its checkout is blocked, because it requires a payments service that is only partly
 done.
 
 ```json

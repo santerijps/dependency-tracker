@@ -6,6 +6,7 @@ import type {
 	PropertyDef,
 	PropertyKind,
 	PropertyValue,
+	StatusMeaning,
 	Workspace,
 } from "./types";
 
@@ -158,6 +159,41 @@ export function nodesOfType(ws: Workspace, typeId: string): GraphNode[] {
 	return Object.values(ws.nodes).filter((n) => n.typeId === typeId);
 }
 
+// ——— Status options ———
+
+const MEANING_WORDS: Record<StatusMeaning, readonly string[]> = {
+	done: ["done", "completed", "complete", "finished", "closed", "resolved"],
+	partial: ["in progress", "doing", "ongoing", "started", "in review"],
+	notDone: ["not done", "not started", "to do", "todo", "planned", "backlog"],
+};
+
+/** What a status called this usually means; undefined when the name doesn't say. */
+export function guessMeaning(label: string): StatusMeaning | undefined {
+	const text = label
+		.trim()
+		.toLowerCase()
+		.replace(/[\s_-]+/g, " ");
+	return (["done", "partial", "notDone"] as const).find((m) =>
+		MEANING_WORDS[m].includes(text),
+	);
+}
+
+/**
+ * Renames a status option. Its meaning follows the name until someone picks
+ * another one.
+ */
+export function relabelStatus(option: EnumOption, label: string): EnumOption {
+	const picked =
+		option.meaning && option.meaning !== guessMeaning(option.label);
+	return {
+		...option,
+		label,
+		meaning: picked
+			? option.meaning
+			: (guessMeaning(label) ?? option.meaning),
+	};
+}
+
 // ——— Editing types ———
 
 function putType(ws: Workspace, type: NodeType): Workspace {
@@ -179,6 +215,19 @@ export function updateType(
 	const next = { ...type, ...patch };
 	const status = next.properties.find((p) => p.id === next.statusPropertyId);
 	if (status?.kind !== "enum") next.statusPropertyId = undefined;
+	else if (next.statusPropertyId !== type.statusPropertyId)
+		// Newly the status: its options may have been named before they had meanings.
+		next.properties = next.properties.map((p) =>
+			p === status
+				? {
+						...p,
+						options: p.options?.map((o) => ({
+							...o,
+							meaning: o.meaning ?? guessMeaning(o.label),
+						})),
+					}
+				: p,
+		);
 	return putType(ws, next);
 }
 

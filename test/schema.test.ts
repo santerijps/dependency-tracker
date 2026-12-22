@@ -7,6 +7,7 @@ import {
 	moveProperty,
 	nodeIssues,
 	parseInput,
+	relabelStatus,
 	removeProperty,
 	setNodeType,
 	setValue,
@@ -163,6 +164,37 @@ describe("types", () => {
 		);
 		const done = setValue(next, node, status, opts[1]!.id);
 		expect(evaluate(done, indexGraph(done)).blocked.has(app)).toBe(false);
+	});
+
+	test("a status option's meaning follows its name until one is picked", () => {
+		const added = { id: "o", label: "Option 3" };
+		expect(relabelStatus(added, "Done").meaning).toBe("done");
+		expect(relabelStatus(added, "In-progress").meaning).toBe("partial");
+		expect(relabelStatus(added, "Not started").meaning).toBe("notDone");
+		expect(relabelStatus(added, "Shipped").meaning).toBeUndefined();
+		const done = relabelStatus(added, "Done");
+		expect(relabelStatus(done, "To do").meaning).toBe("notDone");
+		expect(relabelStatus(done, "Released").meaning).toBe("done");
+		const picked = { ...added, meaning: "partial" as const };
+		expect(relabelStatus(picked, "Done").meaning).toBe("partial");
+	});
+
+	test("options named before the dropdown became the status get a meaning", () => {
+		const { ws, typeId, status } = serviceWorkspace();
+		const off = updateType(ws, typeId, { statusPropertyId: undefined });
+		const named = updateProperty(off, typeId, status, {
+			options: [
+				{ id: "a", label: "To do" },
+				{ id: "b", label: "Done" },
+				{ id: "c", label: "Done", meaning: "partial" },
+			],
+		});
+		const on = updateType(named, typeId, { statusPropertyId: status });
+		expect(
+			on.types[typeId]!.properties.find(
+				(p) => p.id === status,
+			)!.options!.map((o) => o.meaning),
+		).toEqual(["notDone", "done", "partial"]);
 	});
 
 	test("reordering, retyping and deleting", () => {

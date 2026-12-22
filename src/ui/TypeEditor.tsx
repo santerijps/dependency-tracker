@@ -7,10 +7,12 @@ import {
 	addProperty,
 	addType,
 	deleteType,
+	guessMeaning,
 	hasOptions,
 	moveProperty,
 	nodeIssues,
 	nodesOfType,
+	relabelStatus,
 	removeProperty,
 	updateProperty,
 	updateType,
@@ -122,6 +124,12 @@ function NumberInput({
 function OptionsEditor({ type, prop }: { type: NodeType; prop: PropertyDef }) {
 	const isStatus = type.statusPropertyId === prop.id;
 	const options = prop.options ?? [];
+	const contradictory = isStatus
+		? options.filter(
+				(o) =>
+					o.meaning === "notDone" && guessMeaning(o.label) === "done",
+			)
+		: [];
 	const set = (next: EnumOption[], key?: string) =>
 		editProp(type.id, prop.id, { options: next }, key);
 	const lastRef = useRef<HTMLInputElement>(null);
@@ -146,11 +154,13 @@ function OptionsEditor({ type, prop }: { type: NodeType; prop: PropertyDef }) {
 						value={o.label}
 						onInput={(e) =>
 							set(
-								options.map((x) =>
-									x.id === o.id
-										? { ...x, label: e.currentTarget.value }
-										: x,
-								),
+								options.map((x) => {
+									if (x.id !== o.id) return x;
+									const label = e.currentTarget.value;
+									return isStatus
+										? relabelStatus(x, label)
+										: { ...x, label };
+								}),
 								`opt:${o.id}`,
 							)
 						}
@@ -209,7 +219,6 @@ function OptionsEditor({ type, prop }: { type: NodeType; prop: PropertyDef }) {
 						{
 							id: newId(),
 							label: `Option ${options.length + 1}`,
-							meaning: isStatus ? "notDone" : undefined,
 						},
 					]);
 					setFocusLast(true);
@@ -224,6 +233,12 @@ function OptionsEditor({ type, prop }: { type: NodeType; prop: PropertyDef }) {
 					Options without “counts as” leave dependents untracked.
 				</span>
 			)}
+			{contradictory.map((o) => (
+				<span key={o.id} class="err-t wide">
+					<Icon name="warn" />“{o.label}” counts as not done, so it
+					blocks dependents.
+				</span>
+			))}
 		</div>
 	);
 }

@@ -89,6 +89,14 @@ const MEANING_STATE: Record<StatusMeaning, LinkState> = {
 	notDone: "blocked",
 };
 
+/**
+ * What a target's progress means for a link to it. Partly done is not enough:
+ * the dependent waits until the target is done. Only a rule can give a warning.
+ */
+function linkState(progress: LinkState): LinkState {
+	return progress === "warning" ? "blocked" : progress;
+}
+
 /** Link ids whose two ends sit in the same strongly connected component of the `requires` graph. */
 export function cyclicLinks(ws: Workspace): Set<string> {
 	const out = new Map<string, string[]>();
@@ -164,7 +172,7 @@ export function cyclicLinks(ws: Workspace): Set<string> {
 export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	const cyclic = cyclicLinks(ws);
 
-	// How well a node satisfies whatever requires it. A node can only be done
+	// How finished each node is. A node can only be done
 	// when its children are: one marked done with unfinished children counts as
 	// partly done. Children with no status at all don't hold it back.
 	const satisfaction = new Map<string, LinkState>();
@@ -208,7 +216,7 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		else {
 			const verdict = applyRules(ws, link);
 			if (verdict.hit !== undefined) ruleHit.set(link.id, verdict.hit);
-			state = verdict.outcome ?? satisfies(link.to);
+			state = verdict.outcome ?? linkState(satisfies(link.to));
 		}
 		links.set(link.id, state);
 		if (state === "blocked") blocked.add(link.from);
