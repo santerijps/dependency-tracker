@@ -46,6 +46,7 @@ export type Dialog =
 	| { kind: "types"; typeId?: string }
 	| { kind: "search" }
 	| { kind: "openapi"; targetId?: string }
+	| { kind: "endpoint"; id: string }
 	| { kind: "shortcuts" }
 	| null;
 
@@ -89,6 +90,8 @@ export interface AppState {
 	dialog: Dialog;
 	/** A node whose name field should take focus (just created). */
 	editFocus: string | null;
+	/** The endpoint whose panel shows its form instead of its spec. */
+	editingSpec: string | null;
 	peek: Peek | null;
 }
 
@@ -109,6 +112,7 @@ let state: AppState = {
 	toast: null,
 	dialog: null,
 	editFocus: null,
+	editingSpec: null,
 	peek: null,
 };
 const listeners = new Set<() => void>();

@@ -1,5 +1,6 @@
 import { Fragment } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { endpointView } from "../model/apiView";
 import { moveNode, subtree, updateLink, updateNode } from "../model/edit";
 import { setNodeType, setValue } from "../model/schema";
 import { ancestors, childrenOf, isRough } from "../model/graph";
@@ -32,6 +33,7 @@ import { STATE_LABEL, children, pct, stateClass } from "./format";
 import { StatusPill } from "./nodes";
 import { PropertyField } from "./fields";
 import { RulesEditor } from "./RulesEditor";
+import { EndpointTitle, SpecSections } from "./SpecView";
 import { Icon, STATE_ICON } from "./icons";
 
 function name(ws: Workspace, id: string): string {
@@ -444,7 +446,12 @@ function NodeEditor({ id }: { id: string }) {
 	const { ws, idx, ev } = useDerived();
 	const expanded = useStore((s) => s.expanded);
 	const editFocus = useStore((s) => s.editFocus);
+	const editing = useStore((s) => s.editingSpec === id);
 	const nameRef = useRef<HTMLInputElement>(null);
+	const spec = useMemo(() => {
+		const n = ws.nodes[id];
+		return n && endpointView(ws, n);
+	}, [ws, id]);
 	useEffect(() => {
 		if (editFocus === id) {
 			nameRef.current?.focus();
@@ -470,6 +477,7 @@ function NodeEditor({ id }: { id: string }) {
 		patch: { name?: string; description?: string },
 		key: string,
 	) => commit(updateNode(getState().ws, id, patch), `${key}:${id}`);
+	const showSpec = spec !== undefined && !editing;
 	const types = Object.values(ws.types).sort((a, b) =>
 		a.name.localeCompare(b.name),
 	);
@@ -501,169 +509,239 @@ function NodeEditor({ id }: { id: string }) {
 						) : (
 							"Base node"
 						)}
-						<span>· changes save as you type</span>
+						{!showSpec && <span>· changes save as you type</span>}
 					</div>
-					<h2>{node.name || "Untitled"}</h2>
+					{spec ? (
+						<EndpointTitle spec={spec} name={node.name} />
+					) : (
+						<h2>{node.name || "Untitled"}</h2>
+					)}
 				</div>
+				{spec && (
+					<button
+						type="button"
+						class="btn ic close"
+						aria-label="Open full view"
+						title="Open full view"
+						onClick={() =>
+							setState({ dialog: { kind: "endpoint", id } })
+						}
+					>
+						<Icon name="expand" />
+					</button>
+				)}
 				<Close />
 			</div>
-			<div class="panel-body">
-				<label class="field" for="node-name">
-					<span>Name</span>
-					<input
-						id="node-name"
-						ref={nameRef}
-						class="input"
-						value={node.name}
-						placeholder="Untitled"
-						onInput={(e) =>
-							edit({ name: e.currentTarget.value }, "name")
-						}
-					/>
-				</label>
-				<label class="field" for="node-desc">
-					<span>Description</span>
-					<textarea
-						id="node-desc"
-						class="input"
-						rows={2}
-						value={node.description}
-						onInput={(e) =>
-							edit({ description: e.currentTarget.value }, "desc")
-						}
-					/>
-				</label>
-				<div class="field">
-					<label class="field-label" for="node-type">
-						Type
-					</label>
-					<span class="input-row">
-						<select
-							id="node-type"
+			{spec && (
+				<div class="tabs" role="tablist" aria-label="Endpoint">
+					{([false, true] as const).map((edit) => (
+						<button
+							key={String(edit)}
+							type="button"
+							role="tab"
+							id={`node-tab-${edit ? "edit" : "spec"}`}
+							aria-selected={editing === edit}
+							aria-controls="node-tabpanel"
+							class={editing === edit ? "on" : ""}
+							onClick={() =>
+								setState({ editingSpec: edit ? id : null })
+							}
+						>
+							{edit ? "Edit" : "Spec"}
+						</button>
+					))}
+				</div>
+			)}
+			{showSpec && (
+				<div
+					class="panel-body"
+					id="node-tabpanel"
+					role="tabpanel"
+					aria-labelledby="node-tab-spec"
+				>
+					{node.description && <p class="desc">{node.description}</p>}
+					<SpecSections spec={spec} />
+				</div>
+			)}
+			{!showSpec && (
+				<div
+					class="panel-body"
+					{...(spec && {
+						id: "node-tabpanel",
+						role: "tabpanel",
+						"aria-labelledby": "node-tab-edit",
+					})}
+				>
+					<label class="field" for="node-name">
+						<span>Name</span>
+						<input
+							id="node-name"
+							ref={nameRef}
 							class="input"
-							value={node.typeId ?? ""}
-							onChange={(e) => changeType(e.currentTarget.value)}
-						>
-							<option value="">Base node (no type)</option>
-							{types.map((t) => (
-								<option key={t.id} value={t.id}>
-									{t.name || "Untitled type"}
-								</option>
-							))}
-						</select>
+							value={node.name}
+							placeholder="Untitled"
+							onInput={(e) =>
+								edit({ name: e.currentTarget.value }, "name")
+							}
+						/>
+					</label>
+					<label class="field" for="node-desc">
+						<span>Description</span>
+						<textarea
+							id="node-desc"
+							class="input"
+							rows={2}
+							value={node.description}
+							onInput={(e) =>
+								edit(
+									{ description: e.currentTarget.value },
+									"desc",
+								)
+							}
+						/>
+					</label>
+					<div class="field">
+						<label class="field-label" for="node-type">
+							Type
+						</label>
+						<span class="input-row">
+							<select
+								id="node-type"
+								class="input"
+								value={node.typeId ?? ""}
+								onChange={(e) =>
+									changeType(e.currentTarget.value)
+								}
+							>
+								<option value="">Base node (no type)</option>
+								{types.map((t) => (
+									<option key={t.id} value={t.id}>
+										{t.name || "Untitled type"}
+									</option>
+								))}
+							</select>
+							<button
+								type="button"
+								class="btn o"
+								onClick={() => openTypes(node.typeId)}
+							>
+								<Icon name="types" />
+								<span>Edit types</span>
+							</button>
+						</span>
+					</div>
+					<NodeSelect
+						id="node-parent"
+						label="Part of"
+						value={node.parentId}
+						ids={parents}
+						none="Nothing (top level)"
+						onChange={(v) => commit(moveNode(getState().ws, id, v))}
+					/>
+					<div class="facts">
+						<StatusPill
+							ws={ws}
+							node={node}
+							open={ev.unfinished.get(id)}
+						/>
+						{ev.blocked.has(id) && <StatePill state="blocked" />}
+						{ev.completion.has(id) && (
+							<span class="pill">
+								{pct(ev.completion.get(id)!)} done
+							</span>
+						)}
+						{ev.workability.has(id) && (
+							<span class="pill">
+								{pct(ev.workability.get(id)!)} workable
+							</span>
+						)}
+					</div>
+					{type && type.properties.length === 0 && (
+						<p class="muted">
+							{type.name || "This type"} has no properties yet.
+						</p>
+					)}
+					{type?.properties.map((p) => (
+						<PropertyField
+							key={p.id}
+							uid={`v-${id}-${p.id}`}
+							prop={p}
+							value={node.values[p.id]}
+							isStatus={p.id === type.statusPropertyId}
+							statusLimits={
+								p.id === type.statusPropertyId
+									? statusLimits(
+											p,
+											node.values[p.id],
+											openKids,
+										)
+									: undefined
+							}
+							onCommit={(v) =>
+								commit(
+									setValue(getState().ws, id, p.id, v),
+									`val:${id}:${p.id}`,
+								)
+							}
+						/>
+					))}
+					<h3>Requires ({out.length})</h3>
+					{out.length > 0 && (
+						<ul class="list">{out.map((l) => linkRow(l, l.to))}</ul>
+					)}
+					<h3>Required by ({into.length})</h3>
+					{into.length > 0 && (
+						<ul class="list">
+							{into.map((l) => linkRow(l, l.from))}
+						</ul>
+					)}
+					<h3>Children ({kids.length})</h3>
+					<div class="row">
+						{kids.length > 0 && (
+							<button
+								type="button"
+								class="btn o"
+								onClick={() => toggleExpand(id)}
+							>
+								<Icon
+									name={expanded.has(id) ? "down" : "right"}
+								/>
+								{expanded.has(id) ? "Collapse" : "Expand"}
+							</button>
+						)}
 						<button
 							type="button"
 							class="btn o"
-							onClick={() => openTypes(node.typeId)}
+							onClick={() => createNode(id)}
 						>
-							<Icon name="types" />
-							<span>Edit types</span>
+							<Icon name="child" />
+							Add child
 						</button>
-					</span>
-				</div>
-				<NodeSelect
-					id="node-parent"
-					label="Part of"
-					value={node.parentId}
-					ids={parents}
-					none="Nothing (top level)"
-					onChange={(v) => commit(moveNode(getState().ws, id, v))}
-				/>
-				<div class="facts">
-					<StatusPill
-						ws={ws}
-						node={node}
-						open={ev.unfinished.get(id)}
-					/>
-					{ev.blocked.has(id) && <StatePill state="blocked" />}
-					{ev.completion.has(id) && (
-						<span class="pill">
-							{pct(ev.completion.get(id)!)} done
-						</span>
-					)}
-					{ev.workability.has(id) && (
-						<span class="pill">
-							{pct(ev.workability.get(id)!)} workable
-						</span>
-					)}
-				</div>
-				{type && type.properties.length === 0 && (
-					<p class="muted">
-						{type.name || "This type"} has no properties yet.
-					</p>
-				)}
-				{type?.properties.map((p) => (
-					<PropertyField
-						key={p.id}
-						uid={`v-${id}-${p.id}`}
-						prop={p}
-						value={node.values[p.id]}
-						isStatus={p.id === type.statusPropertyId}
-						statusLimits={
-							p.id === type.statusPropertyId
-								? statusLimits(p, node.values[p.id], openKids)
-								: undefined
-						}
-						onCommit={(v) =>
-							commit(
-								setValue(getState().ws, id, p.id, v),
-								`val:${id}:${p.id}`,
-							)
-						}
-					/>
-				))}
-				<h3>Requires ({out.length})</h3>
-				{out.length > 0 && (
-					<ul class="list">{out.map((l) => linkRow(l, l.to))}</ul>
-				)}
-				<h3>Required by ({into.length})</h3>
-				{into.length > 0 && (
-					<ul class="list">{into.map((l) => linkRow(l, l.from))}</ul>
-				)}
-				<h3>Children ({kids.length})</h3>
-				<div class="row">
-					{kids.length > 0 && (
 						<button
 							type="button"
 							class="btn o"
-							onClick={() => toggleExpand(id)}
+							onClick={() =>
+								setState({
+									dialog: { kind: "openapi", targetId: id },
+								})
+							}
 						>
-							<Icon name={expanded.has(id) ? "down" : "right"} />
-							{expanded.has(id) ? "Collapse" : "Expand"}
+							<Icon name="api" />
+							Import OpenAPI here
 						</button>
-					)}
-					<button
-						type="button"
-						class="btn o"
-						onClick={() => createNode(id)}
-					>
-						<Icon name="child" />
-						Add child
-					</button>
-					<button
-						type="button"
-						class="btn o"
-						onClick={() =>
-							setState({
-								dialog: { kind: "openapi", targetId: id },
-							})
-						}
-					>
-						<Icon name="api" />
-						Import OpenAPI here
-					</button>
+					</div>
+					<div class="row danger-row">
+						<button
+							type="button"
+							class="btn o dng"
+							onClick={() => removeNode(id)}
+						>
+							<Icon name="trash" />
+							Delete node
+						</button>
+					</div>
 				</div>
-				<div class="row danger-row">
-					<button
-						type="button"
-						class="btn o dng"
-						onClick={() => removeNode(id)}
-					>
-						<Icon name="trash" />
-						Delete node
-					</button>
-				</div>
-			</div>
+			)}
 		</>
 	);
 }
