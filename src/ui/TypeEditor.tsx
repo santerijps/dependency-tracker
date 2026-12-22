@@ -221,7 +221,7 @@ function OptionsEditor({ type, prop }: { type: NodeType; prop: PropertyDef }) {
 			{isStatus && options.some((o) => !o.meaning) && (
 				<span class="err-t wide">
 					<Icon name="warn" />
-					Options without “counts as” leave dependents unknown.
+					Options without “counts as” leave dependents untracked.
 				</span>
 			)}
 		</div>

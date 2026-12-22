@@ -23,7 +23,7 @@ export const STATE_LABEL: Record<LinkState, string> = {
 	met: "Met",
 	warning: "Warning",
 	blocked: "Blocked",
-	unknown: "Unknown",
+	unknown: "Not tracked",
 };
 
 /** "2027-03-31" as a local date, never shifted by time zone. */

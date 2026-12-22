@@ -39,7 +39,11 @@ and one click on any link shows the exact chain of dependencies behind it.
 - A cell that is linked to sits on the left and one that links onwards on the right (both: a full row),
   so links don't cross its neighbours. Children that link to each other are cards, with room for the links.
 - Each node card shows: name, description, properties marked "always show", status, and
-  workability % (unless done). A badge shows the child count when collapsed.
+  how many of its requirements are ready (see below). A badge shows the child count when collapsed.
+- A node without a type has no row above its name.
+- Long content never leaves its node: a name wraps to two lines and is then cut off with an ellipsis (one
+  line in a header), as are the type, status and values. The quick peek shows them in full.
+  A card's status moves to a row of its own when it doesn't fit beside the type.
 - **Quick peek:** hidden properties appear on hover (desktop) or via the node's info button (tablet).
 
 ### Links
@@ -50,6 +54,8 @@ and one click on any link shows the exact chain of dependencies behind it.
 - Selecting a link (explicit or rolled-up) opens the **path panel**, which lists every
   concrete underlying link as a path, e.g. `App 1 › Feature 1 › Story 1 → Service 1`, and
   highlights them on the canvas. **Reveal** expands only the ancestors needed to show them.
+- Links pass behind closed nodes and over open ones. Hovering or selecting a node brings the links of it
+  and anything inside it to the front and fades the rest; a node without links fades nothing.
 - **Rough links:** a `requires` link whose source or target has children is marked "rough, refine me".
   **Refine** moves that end down to a descendant. **Keep as is** clears the marker.
 
@@ -76,15 +82,21 @@ and one click on any link shows the exact chain of dependencies behind it.
        their own children counted the same way). If its status says done anyway, it counts as
        partly done. Children with no status and no children don't hold it back. The status
        form greys out done options while children are unfinished.
-    4. A base node with no status and no children → **unknown** (shown as a warning, not blocking).
+    4. A base node with no status and no children → **unknown** (neutral: not a warning, not counted, no status icon on
+       the link).
 - A node is **blocked** if any of its own `requires` links is blocked.
 - **Workability** (how much of the remaining work nothing blocks right now):
-    - Done node (with all its children done): none, and no Workable bar. There is no work left.
+    - Done node (with all its children done): none. There is no work left.
     - Node with a direct blocked requirement: 0% (the link is also marked rough if applicable).
     - Leaf: 0% if blocked, else 100%.
     - Otherwise: the mean of its unfinished children's workability, each child weighted equally. Done
       children are left out; if every child is done but the node itself isn't, 100%.
-- **Completion** (how far the work has got, shown as a "Done" bar beside "Workable"):
+    - Shown in the inspector only; the graph shows readiness instead.
+- **Readiness** ("1 of 3 ready" on a node): how many of the node's own `requires` links are met. Unknown
+  links don't count. Shown only on an unfinished node that requires at least one node with a status.
+- **Blocked inside** ("2 blocked inside" on a parent): how many nodes at any depth inside it are blocked.
+  Shown only when there are any.
+- **Completion** (how far the work has got, shown as a "Done" bar):
     - Leaf: from its status meaning: done 100%, partly done 50%, not done 0%.
     - Parent: the mean of its children's completion, each child weighted equally; children with
       nothing to measure (no status anywhere below them) are left out.

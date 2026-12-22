@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	ancestors,
+	attachedEdges,
 	indexGraph,
 	isRough,
 	revealLinks,
@@ -88,6 +89,18 @@ describe("rolled-up edges", () => {
 		expect(
 			[...revealLinks(ws, new Set(), ["pay-card--payments"])].sort(),
 		).toEqual(["checkout", "web"]);
+	});
+
+	test("a node's links include those of everything inside it", () => {
+		const edges = visibleEdges(
+			ws,
+			new Set(visibleNodes(idx, new Set(["web", "checkout"]))),
+		);
+		expect([...attachedEdges(ws, edges, "checkout")]).toEqual([
+			"pay-card->payments",
+		]);
+		expect(attachedEdges(ws, edges, "web").size).toBe(2);
+		expect(attachedEdges(ws, edges, "guest").size).toBe(0);
 	});
 
 	test("ancestors are listed from the top", () => {
@@ -249,6 +262,46 @@ describe("status", () => {
 			idx,
 		);
 		expect(e.workability.get("checkout")).toBe(100);
+	});
+
+	test("readiness counts met requirements, only where one has a status", () => {
+		const link = (from: string, to: string) => ({
+			id: `${from}-${to}`,
+			from,
+			to,
+			needs: "",
+		});
+		const withLinks = (...links: ReturnType<typeof link>[]): Workspace => ({
+			...ws,
+			links: Object.fromEntries(links.map((l) => [l.id, l])),
+		});
+		expect(ev.readiness.get("payments")).toEqual({ met: 1, total: 1 });
+		// A warning isn't met, and Mobile app has no status, so it doesn't count.
+		const mixed = withLinks(
+			link("guest", "identity"),
+			link("guest", "search-box"),
+			link("guest", "payments"),
+			link("guest", "mobile"),
+		);
+		expect(evaluate(mixed, idx).readiness.get("guest")).toEqual({
+			met: 1,
+			total: 3,
+		});
+		expect(
+			evaluate(withLinks(link("guest", "mobile")), idx).readiness.size,
+		).toBe(0);
+		// Done nodes have nothing left to get ready for.
+		expect(
+			evaluate(withLinks(link("identity", "inventory")), idx).readiness
+				.size,
+		).toBe(0);
+	});
+
+	test("blocked nodes are counted in every parent above them", () => {
+		expect([...ev.blockedInside].sort()).toEqual([
+			["checkout", 1],
+			["web", 1],
+		]);
 	});
 
 	test("cycles are detected and blocked", () => {

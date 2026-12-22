@@ -1,4 +1,4 @@
-import { childrenOf, type GraphIndex } from "./graph";
+import { ancestors, childrenOf, type GraphIndex } from "./graph";
 import { applyRules } from "./rules";
 import type {
 	EnumOption,
@@ -19,6 +19,13 @@ export interface Evaluation {
 	 * from their parent's mean.
 	 */
 	workability: Map<string, number>;
+	/**
+	 * How many of a node's own requirements are met, for unfinished nodes that
+	 * require at least one node with a status. Unknown links don't count.
+	 */
+	readiness: Map<string, { met: number; total: number }>;
+	/** How many nodes at any depth inside a node are blocked; left out when none are. */
+	blockedInside: Map<string, number>;
 	/** Links that are part of a `requires` cycle. */
 	cyclic: Set<string>;
 	/** Links decided by their rules: index of the matching rule, -1 for the fallback. */
@@ -192,6 +199,8 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 
 	const links = new Map<string, LinkState>();
 	const blocked = new Set<string>();
+	const tracked = new Set<string>();
+	const counts = new Map<string, { met: number; total: number }>();
 	const ruleHit = new Map<string, number>();
 	for (const link of Object.values(ws.links)) {
 		let state: LinkState;
@@ -203,7 +212,26 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		}
 		links.set(link.id, state);
 		if (state === "blocked") blocked.add(link.from);
+		const target = ws.nodes[link.to];
+		if (target && statusMeaning(ws, target)) tracked.add(link.from);
+		if (state !== "unknown") {
+			const count = counts.get(link.from) ?? { met: 0, total: 0 };
+			count.total++;
+			if (state === "met") count.met++;
+			counts.set(link.from, count);
+		}
 	}
+
+	const readiness = new Map(
+		[...counts].filter(
+			([id]) => tracked.has(id) && satisfies(id) !== "met",
+		),
+	);
+
+	const blockedInside = new Map<string, number>();
+	for (const id of blocked)
+		for (const a of ancestors(ws, id))
+			blockedInside.set(a, (blockedInside.get(a) ?? 0) + 1);
 
 	const workability = new Map<string, number>();
 	const visited = new Set<string>(); // also guards against malformed parent loops
@@ -248,6 +276,8 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		links,
 		blocked,
 		workability,
+		readiness,
+		blockedInside,
 		cyclic,
 		ruleHit,
 		unfinished,

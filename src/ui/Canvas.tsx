@@ -9,7 +9,12 @@ import {
 	type Node,
 } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { childrenOf, visibleEdges, visibleNodes } from "../model/graph";
+import {
+	attachedEdges,
+	childrenOf,
+	visibleEdges,
+	visibleNodes,
+} from "../model/graph";
 import { layoutLatest, type Box, type LayoutInput } from "../layout/layout";
 import type { Workspace } from "../model/types";
 import {
@@ -161,11 +166,18 @@ function ZoomControls() {
 	);
 }
 
+/**
+ * What covers what. Open nodes are at the bottom, at their depth, so links show
+ * on top of them; closed ones hide the links that pass behind. The links of the
+ * node in focus come out on top, so they can be followed all the way. Labels fit
+ * in between, see .edge-label in styles.css.
+ */
+const LAYER = { link: 1000, closed: 2000, raisedLink: 3000 };
+
 function Summary() {
 	const { ev } = useDerived();
 	let warnings = 0;
-	for (const s of ev.links.values())
-		if (s === "warning" || s === "unknown") warnings++;
+	for (const s of ev.links.values()) if (s === "warning") warnings++;
 	return (
 		<div class="summary" role="status">
 			{ev.blocked.size > 0 && (
@@ -192,6 +204,7 @@ export function Canvas() {
 	const focus = useStore((s) => s.focus);
 	const linking = useStore((s) => s.linking !== null);
 	const [connecting, setConnecting] = useState(false);
+	const [hovered, setHovered] = useState<string>();
 	const { fitView, getViewport, setViewport } = useReactFlow();
 
 	const visible = useMemo(() => visibleNodes(idx, expanded), [idx, expanded]);
@@ -203,10 +216,17 @@ export function Canvas() {
 	// Where nodes are drawn right now, for keeping the anchor in place.
 	const current = useRef<Map<string, Box> | undefined>(undefined);
 
+	// Text is measured to size nodes, so measure again once the fonts are in.
+	const [fontsReady, setFontsReady] = useState(false);
+	useEffect(() => {
+		void document.fonts?.ready.then(() => setFontsReady(true));
+	}, []);
+
 	// What the layout needs, and a key that changes only when the result could.
 	// Edits that leave sizes and structure alone (typing a name, most status
 	// changes) skip the layout entirely.
 	const layoutInput = useMemo(() => {
+		void fontsReady; // not read, but the sizes below change with it
 		const groups = new Set(
 			visible.filter(
 				(id) => expanded.has(id) && childrenOf(idx, id).length,
@@ -234,7 +254,7 @@ export function Canvas() {
 					// of its name, which its header width follows.
 					const inside =
 						parentId || groups.has(id)
-							? `,${headerWidth(ws, id)},${cellHeight(ws, id, 0)}`
+							? `,${headerWidth(ws, id)},${cellWidth(ws, id)},${cellHeight(ws, id, 0)}`
 							: "";
 					const kids = childrenOf(idx, id).length ? "*" : "";
 					return `${id}<${parentId}${groups.has(id) ? "+" : kids}${card.width}x${card.height}${inside}`;
@@ -243,7 +263,7 @@ export function Canvas() {
 			edges.map((e) => e.id).join(" "),
 		].join("|");
 		return { input, key };
-	}, [ws, idx, visible, edges, expanded]);
+	}, [ws, idx, visible, edges, expanded, fontsReady]);
 	const inputRef = useRef(layoutInput.input);
 	inputRef.current = layoutInput.input;
 
@@ -337,6 +357,18 @@ export function Canvas() {
 	}
 	const dimming = highlightedEdges.size > 0;
 
+	// Pointing at a node, or selecting it, fades the links it has no part in. A
+	// node without links fades nothing, and a selected link path comes first.
+	const about =
+		dimming || linking || connecting
+			? undefined
+			: (hovered ??
+				(selection?.kind === "node" ? selection.id : undefined));
+	const attached = useMemo(
+		() => (about ? attachedEdges(ws, edges, about) : new Set<string>()),
+		[ws, edges, about],
+	);
+
 	// Hand React Flow the same object for a node or edge that has not changed,
 	// so it keeps its measurements instead of re-mounting every node to measure.
 	const nodeCache = useRef(new Map<string, Node>());
@@ -399,6 +431,7 @@ export function Canvas() {
 						// from re-measuring (and so mounting) every node on each change.
 						measured: { width: box.width, height: box.height },
 						style: { width: box.width, height: box.height },
+						zIndex: open ? (depth ?? 0) : LAYER.closed,
 						draggable: false,
 						selected,
 						className,
@@ -414,24 +447,27 @@ export function Canvas() {
 	for (const e of edges) {
 		if (!boxes?.has(e.from) || !boxes.has(e.to)) continue;
 		const highlighted = highlightedEdges.has(e.id);
-		const dimmed = dimming && !highlighted;
-		const prev = edgeCache.current.get(e.id)?.data;
+		const raised = highlighted || attached.has(e.id);
+		const dimmed = (dimming || attached.size > 0) && !raised;
+		const cached = edgeCache.current.get(e.id);
+		const prev = cached?.data;
 		const same =
 			prev &&
+			prev.raised === raised &&
 			prev.highlighted === highlighted &&
 			prev.dimmed === dimmed &&
 			prev.edge.rolledUp === e.rolledUp &&
 			prev.edge.linkIds.join() === e.linkIds.join();
 		const rfEdge: Edge<LinkEdgeData> = same
-			? edgeCache.current.get(e.id)!
+			? cached
 			: {
 					id: e.id,
 					source: e.from,
 					target: e.to,
 					type: "link",
 					selectable: false,
-					zIndex: 5,
-					data: { edge: e, highlighted, dimmed },
+					zIndex: raised ? LAYER.raisedLink : LAYER.link,
+					data: { edge: e, highlighted, raised, dimmed },
 				};
 		nextEdgeCache.set(e.id, rfEdge);
 		rfEdges.push(rfEdge);
@@ -456,6 +492,12 @@ export function Canvas() {
 				onConnect={(c) => {
 					if (c.source && c.target) link(c.source, c.target);
 				}}
+				// LAYER alone decides: by default React Flow lifts selected nodes, and
+				// links that end inside an open node.
+				zIndexMode="manual"
+				elevateNodesOnSelect={false}
+				onNodeMouseEnter={(_, n) => setHovered(n.id)}
+				onNodeMouseLeave={() => setHovered(undefined)}
 				elementsSelectable
 				minZoom={0.1}
 				maxZoom={2}

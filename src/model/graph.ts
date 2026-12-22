@@ -145,3 +145,15 @@ export function isRough(
 		childrenOf(idx, link.to).length > 0
 	);
 }
+
+/** Ids of the drawn links that start or end at a node, or at anything inside it. */
+export function attachedEdges(
+	ws: Workspace,
+	edges: VisibleEdge[],
+	id: string,
+): Set<string> {
+	const within = (end: string) => end === id || isAncestor(ws, id, end);
+	return new Set(
+		edges.filter((e) => within(e.from) || within(e.to)).map((e) => e.id),
+	);
+}

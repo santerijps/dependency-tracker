@@ -67,5 +67,5 @@ export const STATE_ICON = {
 	met: "ok",
 	warning: "warn",
 	blocked: "blocked",
-	unknown: "unknown",
+	unknown: "minus",
 } as const;
