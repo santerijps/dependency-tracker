@@ -6,6 +6,7 @@ why, down to the exact link.
 
 - Spec: [docs/spec.md](docs/spec.md)
 - Designs: [docs/design/index.html](docs/design/index.html)
+- User flows and how to verify them: [VERIFY.md](VERIFY.md)
 
 ## Keyboard
 
@@ -47,14 +48,15 @@ bun install
 bun run dev
 ```
 
-| Command                          | What it does                  |
-| -------------------------------- | ----------------------------- |
-| `bun fmt`                        | Format everything             |
-| `bun lint`                       | Lint                          |
-| `bun check`                      | Type-check                    |
-| `bun test`                       | Run the tests in `test/`      |
-| `bun run build`                  | Production build into `dist/` |
-| `bun run check-workspace <file>` | Check a workspace JSON file   |
+| Command                          | What it does                                                   |
+| -------------------------------- | -------------------------------------------------------------- |
+| `bun fmt`                        | Format everything                                              |
+| `bun lint`                       | Lint                                                           |
+| `bun check`                      | Type-check                                                     |
+| `bun test`                       | Run the tests in `test/`                                       |
+| `bun run build`                  | Production build into `dist/`                                  |
+| `bun run check-workspace <file>` | Check a workspace JSON file                                    |
+| `bun run verify-ui`              | Drive every user flow in a browser, see [VERIFY.md](VERIFY.md) |
 
 ## Deploy
 

@@ -48,7 +48,8 @@ and one click on any link shows the exact chain of dependencies behind it.
 
 ### Links
 
-- `requires` links show their "needs" note as a label.
+- `requires` links show their "needs" note as a label. It sits near the middle of the link, where it covers no
+  closed node and no other label if there is such a spot.
 - **Rolled-up links:** when a node is collapsed, `requires` links from or to its hidden
   descendants are drawn from the nearest visible ancestor as one dashed link with a count (×N).
 - Selecting a link (explicit or rolled-up) opens the **path panel**, which lists every

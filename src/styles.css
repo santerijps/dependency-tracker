@@ -135,6 +135,7 @@ button {
 }
 
 .btn.ic {
+	flex: none;
 	width: var(--target);
 	padding: 0;
 	justify-content: center;
@@ -203,16 +204,30 @@ button {
 	border-color: var(--acc);
 }
 
-/* Drag from the dot on a node's right edge to link it to what it requires. */
+/*
+ * Drag from the dot on a node's right edge to link it to what it requires. Links
+ * start at the handle's outer side, so the handle itself has no size: it is a
+ * point on the edge, and the dot is drawn beside it.
+ */
 .react-flow__handle.source {
-	width: 14px;
-	height: 14px;
-	right: -7px;
+	--dot-size: 14px;
+	width: 0;
+	height: 0;
+	right: 0;
+	opacity: 0;
+	transition: opacity 120ms;
+}
+
+.react-flow__handle.source::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: calc(var(--dot-size) / -2);
+	width: var(--dot-size);
+	height: var(--dot-size);
 	border-radius: 50%;
 	background: var(--acc);
 	border: 2px solid var(--card);
-	opacity: 0;
-	transition: opacity 120ms;
 }
 
 .react-flow__node:hover .react-flow__handle.source,
@@ -222,9 +237,7 @@ button {
 
 @media (pointer: coarse) {
 	.react-flow__handle.source {
-		width: 24px;
-		height: 24px;
-		right: -12px;
+		--dot-size: 24px;
 	}
 }
 
@@ -1932,10 +1945,22 @@ select.input {
 .mh h2 {
 	margin: 0;
 	font-size: 17px;
+	overflow-wrap: anywhere;
 }
 
 .mh .btn.ic {
 	margin-left: auto;
+}
+
+.mh > .icon,
+.types .mh h2 {
+	flex: none;
+}
+
+.types .mh .muted {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .mf {
@@ -2048,6 +2073,11 @@ table.pt {
 	padding: 6px;
 	border-bottom: 1px solid var(--line);
 	white-space: nowrap;
+	/* A long list scrolls; without the headings the checkboxes say nothing. */
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--card);
 }
 
 .pt td {
@@ -2136,7 +2166,7 @@ table.pt {
 	font-size: 13px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
 	.tw {
 		grid-template-columns: 1fr;
 		grid-template-rows: auto 1fr;
@@ -2279,6 +2309,7 @@ table.pt {
 }
 
 .peek-h h3,
+.peek h4,
 .peek-desc {
 	overflow-wrap: anywhere;
 }
@@ -2624,6 +2655,7 @@ table.pt {
 
 .res .chip {
 	flex: none;
+	max-width: 34%;
 }
 
 .res-main {

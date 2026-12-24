@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { endpointView } from "../model/apiView";
 import { moveNode, subtree, updateLink, updateNode } from "../model/edit";
 import {
@@ -638,7 +638,8 @@ function NodeEditor({ id }: { id: string }) {
 		const n = ws.nodes[id];
 		return n && endpointView(ws, n);
 	}, [ws, id]);
-	useEffect(() => {
+	// Before the next key press: until the name has focus, typing runs shortcuts.
+	useLayoutEffect(() => {
 		if (editFocus === id) {
 			nameRef.current?.focus();
 			setState({ editFocus: null });

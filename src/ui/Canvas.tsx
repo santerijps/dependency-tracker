@@ -1,19 +1,28 @@
 import {
 	Background,
 	BackgroundVariant,
+	getBezierPath,
 	Panel,
+	Position,
 	ReactFlow,
 	useReactFlow,
 	useViewport,
 	type Edge,
 	type Node,
 } from "@xyflow/react";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "preact/hooks";
 import {
 	attachedEdges,
 	childrenOf,
 	visibleEdges,
 	visibleNodes,
+	type VisibleEdge,
 } from "../model/graph";
 import { layoutLatest, type Box, type LayoutInput } from "../layout/layout";
 import type { Workspace } from "../model/types";
@@ -30,8 +39,9 @@ import {
 	useStore,
 } from "../state/store";
 import { EmptyState, LinkHint } from "./chrome";
-import { EdgeMarkers, LinkEdge, type LinkEdgeData } from "./edges";
+import { EdgeMarkers, LinkEdge, labelWidth, type LinkEdgeData } from "./edges";
 import { Icon } from "./icons";
+import { placeLabels, type LabelledPath, type Rect } from "./labels";
 import {
 	BarNode,
 	CardNode,
@@ -94,8 +104,10 @@ function useAnimatedBoxes(
 						: to,
 				);
 			}
-			current.current = next;
-			setBoxes(next);
+			// The very same map at the end, so that others can tell it has settled.
+			const drawn = t < 1 ? next : target;
+			current.current = drawn;
+			setBoxes(drawn);
 			if (t < 1) frame = requestAnimationFrame(step);
 			else settled.current();
 		};
@@ -119,6 +131,64 @@ function absolute(ws: Workspace, boxes: Map<string, Box>, id: string) {
 		if (at && !boxes.has(at)) break;
 	}
 	return { x, y };
+}
+
+/**
+ * Room to leave around what is zoomed to, as a percentage of the canvas. On a narrow
+ * screen the side panel lies over the canvas, so its width is left free as well.
+ */
+function fitPadding(percent: number) {
+	const canvas = document.querySelector(".canvas")?.getBoundingClientRect();
+	const panel = document
+		.querySelector("aside.panel")
+		?.getBoundingClientRect();
+	const covered =
+		canvas && panel ? Math.max(0, canvas.right - panel.left) : 0;
+	const side = ((canvas?.width ?? 0) - covered) * (percent / 100);
+	return {
+		y: `${percent}%`,
+		left: `${side}px`,
+		right: `${side + covered}px`,
+	} as const;
+}
+
+/** Half the height of an open node's header, where its links start and end. */
+const HEADER_MIDDLE = 22;
+
+/** How far along each link its label goes, once everything is in place. */
+function labelSpots(
+	ws: Workspace,
+	boxes: Map<string, Box> | undefined,
+	edges: VisibleEdge[],
+): Map<string, number> {
+	if (!boxes) return new Map();
+	const rects = new Map<string, Rect>();
+	const closed: Rect[] = [];
+	for (const [id, box] of boxes) {
+		const at = absolute(ws, boxes, id);
+		if (!at) continue;
+		const rect = { ...at, width: box.width, height: box.height };
+		rects.set(id, rect);
+		if (!box.open) closed.push(rect);
+	}
+	const middle = (id: string, r: Rect) =>
+		r.y + (boxes.get(id)?.open ? HEADER_MIDDLE : r.height / 2);
+	const links: LabelledPath[] = [];
+	for (const e of edges) {
+		const from = rects.get(e.from);
+		const to = rects.get(e.to);
+		if (!from || !to) continue;
+		const [path] = getBezierPath({
+			sourceX: from.x + from.width,
+			sourceY: middle(e.from, from),
+			sourcePosition: Position.Right,
+			targetX: to.x,
+			targetY: middle(e.to, to),
+			targetPosition: Position.Left,
+		});
+		links.push({ id: e.id, path, width: labelWidth(ws, e) });
+	}
+	return placeLabels(links, closed);
 }
 
 function ZoomControls() {
@@ -148,7 +218,9 @@ function ZoomControls() {
 				type="button"
 				class="btn ic"
 				aria-label="Fit to screen"
-				onClick={() => fitView({ padding: 0.15, duration: 200 })}
+				onClick={() =>
+					fitView({ padding: fitPadding(7), duration: 200 })
+				}
 			>
 				<Icon name="fit" />
 			</button>
@@ -300,47 +372,41 @@ export function Canvas() {
 		};
 	}, [layoutInput.key, getViewport, setViewport]);
 
-	// After a layout settles: fit the first time, then honour zoom requests.
+	// Zoom requests, and fitting everything the first time, wait for the layout to
+	// settle and then for React Flow to place the nodes: sooner, they would aim at
+	// where the nodes were during the animation.
 	const fitted = useRef(false);
 	const handledFocus = useRef(0);
-	const boxes = useAnimatedBoxes(
-		target,
-		() => {
-			requestAnimationFrame(() => {
-				const f = getState().focus;
-				if (!fitted.current) {
-					fitted.current = true;
-					// Wait a frame more so React Flow has placed the nodes.
-					setTimeout(
-						() => fitView({ padding: 0.12, maxZoom: 1 }),
-						50,
-					);
-				} else if (f && f.seq !== handledFocus.current) {
-					handledFocus.current = f.seq;
-					fitView({
-						nodes: f.ids.map((id) => ({ id })),
-						padding: 0.3,
-						duration: reducedMotion() ? 0 : 300,
-						maxZoom: 1,
-					});
-				}
-			});
-		},
-		current,
-	);
-	// A zoom request with no layout change (e.g. "Zoom to path") is handled straight away.
+	const zoomWhenPlaced = useCallback(() => {
+		setTimeout(() => {
+			const f = getState().focus;
+			if (!fitted.current) {
+				fitted.current = true;
+				fitView({ padding: fitPadding(6), maxZoom: 1 });
+			} else if (f && f.seq !== handledFocus.current) {
+				handledFocus.current = f.seq;
+				fitView({
+					nodes: f.ids.map((id) => ({ id })),
+					padding: fitPadding(12),
+					duration: reducedMotion() ? 0 : 300,
+					maxZoom: 1,
+				});
+			}
+		}, 50);
+	}, [fitView]);
+	const boxes = useAnimatedBoxes(target, zoomWhenPlaced, current);
+	// A request with no layout change (e.g. "Zoom to path") has nothing to wait for.
 	useEffect(() => {
-		if (!focus || focus.seq === handledFocus.current || !boxes) return;
-		if (focus.ids.every((id) => boxes.has(id) && visible.includes(id))) {
-			handledFocus.current = focus.seq;
-			fitView({
-				nodes: focus.ids.map((id) => ({ id })),
-				padding: 0.3,
-				duration: reducedMotion() ? 0 : 300,
-				maxZoom: 1,
-			});
-		}
-	}, [focus, boxes, visible, fitView]);
+		if (!focus || focus.seq === handledFocus.current) return;
+		if (!boxes || boxes !== target) return;
+		if (focus.ids.every((id) => boxes.has(id) && visible.includes(id)))
+			zoomWhenPlaced();
+	}, [focus, boxes, target, visible, zoomWhenPlaced]);
+
+	const spots = useMemo(
+		() => labelSpots(ws, target, edges),
+		[ws, target, edges],
+	);
 
 	const selectedLinks =
 		selection?.kind === "links" ? new Set(selection.linkIds) : undefined;
@@ -451,8 +517,10 @@ export function Canvas() {
 		const dimmed = (dimming || attached.size > 0) && !raised;
 		const cached = edgeCache.current.get(e.id);
 		const prev = cached?.data;
+		const labelAt = spots.get(e.id) ?? 0.5;
 		const same =
 			prev &&
+			prev.labelAt === labelAt &&
 			prev.raised === raised &&
 			prev.highlighted === highlighted &&
 			prev.dimmed === dimmed &&
@@ -467,7 +535,7 @@ export function Canvas() {
 					type: "link",
 					selectable: false,
 					zIndex: raised ? LAYER.raisedLink : LAYER.link,
-					data: { edge: e, highlighted, raised, dimmed },
+					data: { edge: e, highlighted, raised, dimmed, labelAt },
 				};
 		nextEdgeCache.set(e.id, rfEdge);
 		rfEdges.push(rfEdge);
