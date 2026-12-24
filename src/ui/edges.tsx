@@ -6,10 +6,12 @@ import {
 } from "@xyflow/react";
 import { isRough, type VisibleEdge } from "../model/graph";
 import { worst } from "../model/status";
-import type { LinkState } from "../model/types";
+import type { LinkState, Workspace } from "../model/types";
 import { select, useDerived } from "../state/store";
 import { STATE_LABEL, stateClass } from "./format";
 import { Icon, STATE_ICON } from "./icons";
+import { pointAt } from "./labels";
+import { SANS, textWidth } from "./nodes";
 
 export interface LinkEdgeData extends Record<string, unknown> {
 	edge: VisibleEdge;
@@ -18,6 +20,19 @@ export interface LinkEdgeData extends Record<string, unknown> {
 	/** Drawn on top: highlighted, or a link of the node in focus. */
 	raised: boolean;
 	dimmed: boolean;
+	/** How far along the link its label sits, from 0 to 1. */
+	labelAt: number;
+}
+
+/** About how wide a link's label is, matching .edge-label's CSS. */
+export function labelWidth(ws: Workspace, edge: VisibleEdge): number {
+	const [first] = edge.linkIds;
+	const text =
+		edge.linkIds.length === 1
+			? ((first && ws.links[first]?.needs) ?? "")
+			: `${edge.linkIds.length} links`;
+	// Padding and icon, then the count or the "refine" mark.
+	return Math.min(168, 34 + textWidth(text, `400 12px ${SANS}`) + 60);
 }
 
 /** Arrowheads, one per state, referenced by the edges as url(#arrow-…). */
@@ -48,8 +63,9 @@ export function LinkEdge(props: EdgeProps) {
 	const { ws, idx, ev } = useDerived();
 	const data = props.data as LinkEdgeData | undefined;
 	if (!data) return null;
-	const { edge, highlighted, raised, dimmed } = data;
-	const [path, labelX, labelY] = getBezierPath(props);
+	const { edge, highlighted, raised, dimmed, labelAt } = data;
+	const [path] = getBezierPath(props);
+	const { x: labelX, y: labelY } = pointAt(path, labelAt);
 	const state: LinkState = worst(
 		edge.linkIds.map((id) => ev.links.get(id) ?? "unknown"),
 	);

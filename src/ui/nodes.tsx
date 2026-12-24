@@ -131,7 +131,7 @@ export function cardSize(
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 
 /** Text width in px, measured with the font the header uses. */
-function textWidth(text: string, font: string): number {
+export function textWidth(text: string, font: string): number {
 	if (measureCtx === undefined)
 		measureCtx = document.createElement("canvas").getContext("2d");
 	if (!measureCtx) return text.length * 8.5;
@@ -139,7 +139,7 @@ function textWidth(text: string, font: string): number {
 	return measureCtx.measureText(text).width;
 }
 
-const SANS = '"Geist", system-ui, sans-serif';
+export const SANS = '"Geist", system-ui, sans-serif';
 /** Longest a parent's name gets in front of a child's, matching .bar-path's CSS. */
 const PATH_MAX = 150;
 /** What a long name asks for; it is cut off only when the header is narrower. */
@@ -448,10 +448,10 @@ export function CardNode({ id }: NodeProps) {
 			{type && (
 				<div class="card-head">
 					<TypeChip ws={ws} node={node} />
-					<span class="grow" />
-					{!below && status}
-					<BadTag count={bad} />
 					<PeekButton id={id} name={node.name} />
+					<span class="grow" />
+					<BadTag count={bad} />
+					{!below && status}
 				</div>
 			)}
 			{below && <div class="card-status">{status}</div>}

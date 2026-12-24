@@ -5,7 +5,8 @@
 	"scripts": {
 		"dev": "bun ./src/index.html",
 		"build": "rm -rf dist && bun build ./src/index.html --outdir dist --minify --splitting && bun build ./scripts/check-workspace.ts --target node --outfile dist/check-workspace.mjs",
-		"check-workspace": "bun ./scripts/check-workspace.ts"
+		"check-workspace": "bun ./scripts/check-workspace.ts",
+		"verify-ui": "bun run build && node ./scripts/verify-ui.mjs"
 	},
 	"dependencies": {
 		"@xyflow/react": "^13.1.0",
