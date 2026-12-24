@@ -56,6 +56,10 @@ It needs Node 22 or later and Playwright with Chromium. Playwright isn't a depen
 web has it, and elsewhere `npm install -g playwright && npx playwright install chromium` with
 `NODE_PATH=$(npm root -g)` set.
 
+GitHub Actions runs it too, on every push (`.github/workflows/verify-ui.yml`), and keeps the screenshots for a week as
+a download on the run's page. It is separate from the deployment, which doesn't wait for it: a red run on
+`main` means that a broken app may be live.
+
 ## What to look for
 
 - **Alignment:** edges, baselines and columns line up, and so do icons with their text.
