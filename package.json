@@ -4,7 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "bun ./src/index.html",
-		"build": "rm -rf dist && bun build ./src/index.html --outdir dist --minify --splitting && bun build ./scripts/check-workspace.ts --target node --outfile dist/check-workspace.mjs",
+		"build": "rm -rf dist && bun build ./src/index.html --outdir dist --minify --splitting && bun build ./scripts/check-workspace.ts --target node --outfile dist/check-workspace.mjs && cp public/* dist/",
 		"check-workspace": "bun ./scripts/check-workspace.ts",
 		"verify-ui": "bun run build && node ./scripts/verify-ui.mjs"
 	},

@@ -1,0 +1,17 @@
+# Dependency Tracker
+
+> Model a project or system as a visual graph of nested parts and their dependencies, and see what is blocked and why. Free, and runs in your browser.
+
+Model any system as a visual graph of nested parts and their dependencies, and see what is blocked and why, down to the exact link.
+
+- Nest parts inside each other and link each one to what it requires.
+- Define your own node types, properties, statuses and rules.
+- Import OpenAPI specs, or a workspace file written by an AI agent.
+- Free, with no account. Workspaces are saved in your browser and can be exported as JSON.
+
+## Links
+
+- [Open Dependency Tracker](https://santerijps.github.io/dependency-tracker/)
+- [Source code and documentation](https://github.com/santerijps/dependency-tracker)
+- [Instructions for AI agents](https://raw.githubusercontent.com/santerijps/dependency-tracker/main/docs/agent-guide.md): how to write a workspace file that can be imported
+- [Workspace checker](https://santerijps.github.io/dependency-tracker/check-workspace.mjs): a Node script that checks such a file

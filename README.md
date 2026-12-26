@@ -62,3 +62,10 @@ bun run dev
 
 `.github/workflows/pages.yml` checks and builds every push and pull request, and deploys `main`
 to GitHub Pages. Set _Settings → Pages → Source_ to _GitHub Actions_ once.
+
+## Search engines and AI assistants
+
+`src/index.html` holds the title, description, structured data and a summary for visitors without JavaScript.
+`public/` holds `robots.txt`, `sitemap.xml` and `llms.txt`, which the build copies into `dist/`. Update them
+when what the app does changes. Crawlers read `robots.txt` only at the root of a domain, so on
+`santerijps.github.io/<project>/` it has no effect.

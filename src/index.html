@@ -3,15 +3,94 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>Dependency Tracker</title>
+		<title>Dependency Tracker: see what is blocked and why</title>
 		<meta
 			name="description"
-			content="A visual graph of nested parts and their dependencies: see what is blocked and why."
+			content="Model a project or system as a visual graph of nested parts and their dependencies, and see what is blocked and why. Free, and runs in your browser."
 		/>
+		<link
+			rel="canonical"
+			href="https://santerijps.github.io/dependency-tracker/"
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Dependency Tracker" />
+		<meta
+			property="og:title"
+			content="Dependency Tracker: see what is blocked and why"
+		/>
+		<meta
+			property="og:description"
+			content="Model a project or system as a visual graph of nested parts and their dependencies, and see what is blocked and why. Free, and runs in your browser."
+		/>
+		<meta
+			property="og:url"
+			content="https://santerijps.github.io/dependency-tracker/"
+		/>
+		<meta name="twitter:card" content="summary" />
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "WebApplication",
+				"name": "Dependency Tracker",
+				"url": "https://santerijps.github.io/dependency-tracker/",
+				"description": "Model a project or system as a visual graph of nested parts and their dependencies, and see what is blocked and why. Free, and runs in your browser.",
+				"applicationCategory": "BusinessApplication",
+				"operatingSystem": "Any",
+				"browserRequirements": "Requires JavaScript",
+				"inLanguage": "en",
+				"isAccessibleForFree": true,
+				"offers": {
+					"@type": "Offer",
+					"price": "0",
+					"priceCurrency": "EUR"
+				},
+				"author": {
+					"@type": "Person",
+					"name": "santerijps",
+					"url": "https://github.com/santerijps"
+				},
+				"sameAs": "https://github.com/santerijps/dependency-tracker"
+			}
+		</script>
 		<link rel="icon" href="./favicon.svg" type="image/svg+xml" />
 		<link rel="stylesheet" href="./styles.css" />
 	</head>
 	<body>
+		<!-- Also what search engines and AI assistants that don't run JavaScript read. -->
+		<noscript
+			><div style="padding: 24px; max-width: 40rem; margin: 0 auto">
+				<h1>Dependency Tracker</h1>
+				<p>
+					Model any system as a visual graph of nested parts and their
+					dependencies, and see what is blocked and why, down to the
+					exact link.
+				</p>
+				<ul>
+					<li>
+						Nest parts inside each other and link each one to what
+						it requires.
+					</li>
+					<li>
+						Define your own node types, properties, statuses and
+						rules.
+					</li>
+					<li>
+						Import OpenAPI specs, or a workspace file written by an
+						AI agent.
+					</li>
+					<li>
+						Free, with no account. Workspaces are saved in your
+						browser and can be exported as JSON.
+					</li>
+				</ul>
+				<p>
+					Dependency Tracker needs JavaScript to run.
+					<a href="https://github.com/santerijps/dependency-tracker"
+						>Source code on GitHub</a
+					>.
+				</p>
+			</div></noscript
+		>
 		<div id="app"></div>
 		<script type="module" src="./main.tsx"></script>
 	</body>

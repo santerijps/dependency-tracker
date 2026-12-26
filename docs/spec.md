@@ -316,3 +316,7 @@ How much of the remaining work nothing blocks right now. The first that applies 
    _Done:_ `/` finds a hidden node; whole app usable by keyboard.
 7. **OpenAPI import** — _Done:_ the Petstore sample produces an API node with operation children
    and schemas.
+
+## Without JavaScript
+
+The page says what the app does and that it needs JavaScript. Search engines and AI assistants read the same text.
