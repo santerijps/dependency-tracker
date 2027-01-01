@@ -64,14 +64,9 @@ test("no cards overlap, and no line passes behind a card", () => {
 				boxes.length,
 			);
 			let crossed = 0;
-			for (const d of plan.paths.values()) {
-				let [x, y] = d.match(/-?[\d.]+/g)!.map(Number) as [
-					number,
-					number,
-				];
-				for (const [, dir, v] of d.matchAll(/([HV])(-?[\d.]+)/g)) {
-					const nx = dir === "H" ? Number(v) : x;
-					const ny = dir === "V" ? Number(v) : y;
+			for (const points of plan.points.values())
+				points.forEach(([nx, ny], i) => {
+					const [x, y] = points[i - 1] ?? [nx, ny];
 					for (const b of boxes)
 						if (
 							Math.max(x, nx) > b.x &&
@@ -80,9 +75,7 @@ test("no cards overlap, and no line passes behind a card", () => {
 							Math.min(y, ny) < b.y + CARD.height
 						)
 							crossed++;
-					[x, y] = [nx, ny];
-				}
-			}
+				});
 			expect(crossed).toBe(0);
 		}
 	}

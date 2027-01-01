@@ -327,7 +327,7 @@ Measured with the prototype in Chromium at 1440 × 900, with 205 nodes shown out
 | Question                                 | Result                                                                    |
 | ---------------------------------------- | ------------------------------------------------------------------------- |
 | Redrawn within half a second?            | Yes: under 100 ms, and about 130 ms on a processor slowed down four times |
-| One row per level, as in the mock-ups?   | No: the map gets 14,600 px wide, and fits the screen only at 10% zoom     |
+| One row per level, as in the mock-ups?   | No: the map gets 15,900 px wide, and fits the screen only at 9% zoom      |
 | Rows wrapped to the shape of the screen? | Yes: names can be read with the whole map in view                         |
 | All dependency lines at once?            | No: even at 45 nodes, the 71 blocking ones alone can't be told apart      |
 | Dependency lines of one node at a time?  | Yes, in our own look at the screenshots. **For the user to confirm.**     |
@@ -351,8 +351,14 @@ Proposed changes to _The map_, once confirmed:
   that is linked to, and the colour of the worst state. The side panel lists them. This replaces "links of different
   relationships are never merged".
 - A level with many nodes wraps into several lines of cards, as wide as suits the screen.
+- **Room.** Lines side by side are 20 px apart, and levels are clearly apart from each other. Only when more than six
+  lines run side by side do they move closer, to 8 px at the least. The number of columns is the one that shows the
+  map largest.
+- **Shared trunks.** The lines from a node to what it contains start as one, as in a family tree. Links between nodes
+  side by side run around each other, the shortest nearest to the cards, with their count on the line.
 - Lines run between cards, never behind one. Selecting a node moves nothing.
 - With more than 30 dependency lines, the map draws only the lines to homes. Cards still say what is blocked, and
   selecting a node draws its own lines. A menu, _Lines_, can draw more.
-- Zoomed out, a card is only its name, larger, and tinted when something in it is blocked.
+- Zoomed out, a card is only its name, larger, and tinted when something in it is blocked. Its `+` or
+  `−` appears when it is pointed at or selected.
 - A link between two nodes inside the same shown node draws no line, also when one of them has other homes.

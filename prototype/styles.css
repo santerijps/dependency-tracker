@@ -278,8 +278,13 @@ button.found:hover {
 }
 .far .card .type,
 .far .card .state,
-.far .card button {
+.far .react-flow__node:not(:hover, .selected, :focus-within) .card button {
 	display: none;
+}
+.far .card button {
+	min-width: 40px;
+	height: 34px;
+	font-size: 20px;
 }
 .far .card.blocked,
 .far .card.inside {
@@ -346,19 +351,31 @@ button.found:hover {
 .picked .ln:not(.hot) {
 	opacity: 0.1;
 }
+/* Above the lines, below the cards. */
+.react-flow__edgelabel-renderer {
+	z-index: 1;
+}
 .count {
-	font-size: 12px;
+	position: absolute;
+	padding: 0 5px;
+	border: 1px solid;
+	border-radius: 8px;
+	background: var(--card);
+	color: var(--other);
+	font-size: 11px;
+	line-height: 14px;
 	font-weight: 600;
-	fill: var(--other);
-	stroke: var(--cv);
-	stroke-width: 4;
-	paint-order: stroke;
+	pointer-events: none;
+}
+/* Too small to read, and in the way. */
+.far .count {
+	display: none;
 }
 .count.met {
-	fill: var(--met);
+	color: var(--met);
 }
 .count.blk {
-	fill: var(--block);
+	color: var(--block);
 }
 .picked .count:not(.hot) {
 	opacity: 0.1;

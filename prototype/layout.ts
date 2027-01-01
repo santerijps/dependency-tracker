@@ -10,6 +10,7 @@ export interface Placed {
 	x: number;
 	y: number;
 }
+type Point = [x: number, y: number];
 export interface Band {
 	level: number;
 	y: number;
@@ -19,7 +20,9 @@ export interface Band {
 export interface Plan {
 	boxes: Map<string, Placed>;
 	paths: Map<string, string>;
-	/** Where a line's count fits beside one of its ends. */
+	/** The corners of each path. */
+	points: Map<string, Point[]>;
+	/** The middle of a line's count, where there is room for it. */
 	labels: Map<string, Placed>;
 	/** Length of each line, to compare layouts. */
 	lengths: Map<string, number>;
@@ -31,10 +34,17 @@ export interface Plan {
 }
 
 export const CARD = { width: 168, height: 64 };
-const GUTTER = 44;
+const GUTTER = 64;
 const COLUMN = CARD.width + GUTTER;
-const LANE = 5;
-const MAX_LANES = 14;
+/** Room between lines that run side by side; less when there are many. */
+const LANE = 20;
+const TIGHT_LANE = 8;
+const LANES_HEIGHT = 120;
+const MAX_LANES = 15;
+/** Room for arrowheads between a card and the nearest line. */
+const PAD = 22;
+/** Extra room above the first cards of a level. */
+const LEVEL_GAP = 44;
 const STACK = 6;
 
 interface Cell {
@@ -106,11 +116,22 @@ function wrap(
 	};
 	roots.forEach(visit);
 	// A line of cards takes about 110 px with the links below it.
-	const widest = Math.max(0, ...[...rows.values()].map((r) => r.length));
-	const columns = Math.max(
-		Math.min(aspect < 1 ? 3 : 6, widest),
-		Math.ceil(Math.sqrt((shown.nodes.length * aspect * 110) / COLUMN)),
-	);
+	// The number of columns that lets the whole map be shown largest.
+	const sizes = [...rows.values()].map((r) => r.length);
+	const widest = Math.max(1, ...sizes);
+	let columns = 1;
+	let best = 0;
+	for (let n = 1; n <= widest; n++) {
+		const lines = sizes.reduce((sum, size) => sum + Math.ceil(size / n), 0);
+		const height =
+			lines * (CARD.height + 2 * PAD + 5 * TIGHT_LANE) +
+			sizes.length * LEVEL_GAP;
+		const scale = Math.min(aspect / (n * COLUMN), 1 / height);
+		if (scale > best) {
+			best = scale;
+			columns = n;
+		}
+	}
 	const cells = new Map<string, Cell>();
 	for (const [level, ids] of rows) {
 		const lines = Math.ceil(ids.length / columns);
@@ -151,6 +172,26 @@ class Lanes {
 	}
 }
 
+/** A path through the points, with rounded corners. */
+function rounded(all: Point[]): string {
+	const pts = all.filter(
+		([x, y], i) => x !== all[i - 1]?.[0] || y !== all[i - 1]?.[1],
+	);
+	let d = `M${pts[0]!.join(" ")}`;
+	for (let i = 1; i < pts.length - 1; i++) {
+		const [px, py] = pts[i - 1]!;
+		const [x, y] = pts[i]!;
+		const [nx, ny] = pts[i + 1]!;
+		const before = Math.abs(x - px) + Math.abs(y - py);
+		const after = Math.abs(nx - x) + Math.abs(ny - y);
+		const r = Math.min(8, before / 2, after / 2);
+		const towards = (tx: number, ty: number) =>
+			`${x + Math.sign(tx - x) * r} ${y + Math.sign(ty - y) * r}`;
+		d += `L${towards(px, py)}Q${x} ${y} ${towards(nx, ny)}`;
+	}
+	return `${d}L${pts.at(-1)!.join(" ")}`;
+}
+
 export function layout(
 	shown: Shown,
 	kind: LayoutKind,
@@ -182,36 +223,112 @@ export function layout(
 		const b = cells.get(line.to)!;
 		const ra = row(a);
 		const rb = row(b);
-		const down = rb > ra;
-		const out = down ? ra + 1 : rb === ra ? ra + 1 : ra;
-		const into = down ? rb : rb + 1;
+		const out = rb >= ra ? ra + 1 : ra;
+		const into = rb > ra ? rb : rb + 1;
 		const ax = centre(a);
 		const bx = centre(b);
-		if (out === into)
-			return { line, out, into, lane: channels[out]!.take(ax, bx) };
 		// The gutter beside the target, on the side the link comes from.
-		const gutter = ax < bx ? b.col : ax > bx ? b.col + 1 : b.col;
-		const gx = gutter * COLUMN - GUTTER / 2;
-		if (!gutters.has(gutter)) gutters.set(gutter, new Lanes());
+		const gutter = out === into ? undefined : ax > bx ? b.col + 1 : b.col;
+		const turn = gutter === undefined ? bx : gutter * COLUMN - GUTTER / 2;
+		// Lines to what a node contains share one trunk, as in a family tree.
+		const trunk = line.contains ? `${line.from} ${out}` : line.id;
 		return {
 			line,
+			a,
+			b,
+			ax,
+			bx,
 			out,
 			into,
 			gutter,
-			lane: channels[out]!.take(ax, gx),
-			lane2: channels[into]!.take(gx, bx),
-			glane: gutters.get(gutter)!.take(out * 100, into * 100),
+			turn,
+			trunk,
+			/** Between two nodes side by side. */
+			level: ra === rb,
 		};
 	});
+	type Route = (typeof routes)[number];
 
-	const channelHeight = channels.map(
-		(c, i) => heights?.[i] ?? 20 + Math.max(c.size, 4) * LANE,
+	// Trunks run nearest to their node. Then links between neighbours, the
+	// shortest first, so that the longer ones pass around them.
+	const spans = new Map<
+		string,
+		{ out: number; lo: number; hi: number; order: number }
+	>();
+	for (const r of routes) {
+		const lo = Math.min(r.ax, r.turn);
+		const hi = Math.max(r.ax, r.turn);
+		const span = spans.get(r.trunk);
+		if (span) {
+			span.lo = Math.min(span.lo, lo);
+			span.hi = Math.max(span.hi, hi);
+		} else
+			spans.set(r.trunk, {
+				out: r.out,
+				lo,
+				hi,
+				order: r.line.contains ? 0 : r.level ? hi - lo : 1e6 + lo - hi,
+			});
+	}
+	const lanes = new Map(
+		[...spans]
+			.sort((x, y) => x[1].order - y[1].order)
+			.map(([id, { out, lo, hi }]) => [id, channels[out]!.take(lo, hi)]),
 	);
-	/** Lanes that don't fit in a kept height start again from the top. */
+	const turns = new Map<string, { gutter: number; into: number }>();
+	const gutterSpans = new Map<
+		string,
+		{ gutter: number; lo: number; hi: number }
+	>();
+	const gutterKey = (r: Route) => `${r.trunk} ${r.gutter}`;
+	for (const r of routes) {
+		if (r.gutter === undefined) continue;
+		const lo = Math.min(r.out, r.into) * 100;
+		const hi = Math.max(r.out, r.into) * 100;
+		const span = gutterSpans.get(gutterKey(r));
+		if (span) {
+			span.lo = Math.min(span.lo, lo);
+			span.hi = Math.max(span.hi, hi);
+		} else gutterSpans.set(gutterKey(r), { gutter: r.gutter, lo, hi });
+	}
+	const gutterLanes = new Map<string, number>();
+	for (const [key, { gutter, lo, hi }] of gutterSpans) {
+		if (!gutters.has(gutter)) gutters.set(gutter, new Lanes());
+		gutterLanes.set(key, gutters.get(gutter)!.take(lo, hi));
+	}
+	for (const r of routes)
+		if (r.gutter !== undefined)
+			turns.set(r.line.id, {
+				gutter: gutterLanes.get(gutterKey(r))!,
+				into: channels[r.into]!.take(r.turn, r.bx),
+			});
+
+	const newLevel = (i: number) =>
+		i < keys.length &&
+		(i === 0 ||
+			Math.floor(keys[i]! / 1000) !== Math.floor(keys[i - 1]! / 1000));
+	const step = (n: number) =>
+		Math.max(TIGHT_LANE, Math.min(LANE, LANES_HEIGHT / Math.max(n, 1)));
+	// Room for the lines of a node that is selected later.
+	const spare = routed.length < shown.lines.length ? 5 * TIGHT_LANE : 0;
+	const around = (i: number) => 2 * PAD + (newLevel(i) ? LEVEL_GAP : 0);
+	const channelHeight = channels.map(
+		(c, i) =>
+			heights?.[i] ??
+			around(i) +
+				Math.max(i ? spare : 0, Math.max(0, c.size - 1) * step(c.size)),
+	);
+	/** The distance between lines; they move closer in a height that is kept. */
+	const stepIn = channels.map((c, i) =>
+		c.size < 2
+			? LANE
+			: Math.min(
+					step(c.size),
+					(channelHeight[i]! - around(i)) / (c.size - 1),
+				),
+	);
 	const laneY = (channel: number, lane: number) =>
-		channelY[channel]! +
-		10 +
-		((lane * LANE) % (channelHeight[channel]! - 15));
+		channelY[channel]! + PAD + lane * stepIn[channel]!;
 	const rowY: number[] = [];
 	const channelY: number[] = [];
 	let y = 0;
@@ -230,72 +347,101 @@ export function layout(
 		boxes.set(id, { x: c.col * COLUMN, y: rowY[row(c)]! });
 		width = Math.max(width, c.col * COLUMN + CARD.width);
 	}
-	const paths = new Map<string, string>();
-	const lengths = new Map<string, number>();
-	// Links leave and arrive spread over a card, in the order of their other ends.
-	const ends = new Map<string, { id: string; x: number }[]>();
-	for (const { line } of routes)
-		for (const [at, other] of [
-			[line.from, line.to],
-			[line.to, line.from],
-		] as const) {
-			const end = { id: line.id, x: centre(cells.get(other)!) };
-			if (ends.has(at)) ends.get(at)!.push(end);
-			else ends.set(at, [end]);
-		}
+
+	// Where links leave and arrive: spread over each side of a card, in the order
+	// that makes them cross least.
+	const sides = new Map<string, Map<string, number>>();
+	const fromSide = (r: Route) =>
+		`${r.line.from} ${r.out > row(r.a) ? "bottom" : "top"}`;
+	const toSide = (r: Route) =>
+		`${r.line.to} ${r.into > row(r.b) ? "bottom" : "top"}`;
+	const put = (
+		side: string,
+		id: string,
+		own: number,
+		other: number,
+		level: boolean,
+	) => {
+		if (!sides.has(side)) sides.set(side, new Map());
+		const far = other - own;
+		// Neighbours on the outside, the nearest outermost.
+		sides
+			.get(side)!
+			.set(id, level ? (far < 0 ? -2e6 - far : 2e6 - far) : far);
+	};
+	for (const r of routes) {
+		put(fromSide(r), r.trunk, r.ax, r.line.contains ? r.ax : r.bx, r.level);
+		put(toSide(r), r.line.id, r.bx, r.ax, r.level);
+	}
+	const gap = (side: string) => Math.min(36, 130 / sides.get(side)!.size);
 	const offsets = new Map<string, number>();
-	const gap = (id: string) => Math.min(44, 110 / ends.get(id)!.length);
-	for (const [at, list] of ends)
-		list.sort((a, b) => a.x - b.x).forEach((end, i) =>
-			offsets.set(
-				`${at} ${end.id}`,
-				(i - (list.length - 1) / 2) * gap(at),
-			),
-		);
+	for (const [side, list] of sides)
+		[...list]
+			.sort((x, z) => x[1] - z[1])
+			.forEach(([id], i) =>
+				offsets.set(
+					`${side} ${id}`,
+					(i - (list.size - 1) / 2) * gap(side),
+				),
+			);
+
+	const paths = new Map<string, string>();
+	const points = new Map<string, Point[]>();
+	const lengths = new Map<string, number>();
 	const labels = new Map<string, Placed>();
 	for (const r of routes) {
-		const a = cells.get(r.line.from)!;
-		const b = cells.get(r.line.to)!;
-		const ax = centre(a) + offsets.get(`${r.line.from} ${r.line.id}`)!;
+		const { id } = r.line;
+		const ax = r.ax + offsets.get(`${fromSide(r)} ${r.trunk}`)!;
 		// A little aside, so that it isn't taken for a line from the card across.
 		const bx =
-			centre(b) +
-			offsets.get(`${r.line.to} ${r.line.id}`)! +
-			(r.gutter === undefined ? 0 : 7);
-		const ay = rowY[row(a)]! + (r.out > row(a) ? CARD.height : 0);
-		const by = rowY[row(b)]! + (r.into > row(b) ? CARD.height : 0);
-		const y1 = laneY(r.out, r.lane);
-		let d = `M${ax} ${ay}V${y1}`;
-		let length = Math.abs(ay - y1);
-		if (r.gutter === undefined) {
-			d += `H${bx}V${by}`;
-			length += Math.abs(ax - bx) + Math.abs(by - y1);
-		} else {
-			const gx = r.gutter * COLUMN - GUTTER + 5 + ((r.glane! * 5) % 35);
-			const y2 = laneY(r.into, r.lane2!);
-			d += `H${gx}V${y2}H${bx}V${by}`;
-			length +=
-				Math.abs(ax - gx) +
-				Math.abs(y2 - y1) +
-				Math.abs(gx - bx) +
-				Math.abs(by - y2);
-		}
-		const atFrom = gap(r.line.from) > gap(r.line.to);
-		if (Math.max(gap(r.line.from), gap(r.line.to)) >= 36) {
-			const below = atFrom ? r.out > row(a) : r.into > row(b);
-			labels.set(r.line.id, {
-				x: (atFrom ? ax : bx) + 6,
-				y: (atFrom ? ay : by) + (below ? 17 : -9),
-			});
-		}
-		paths.set(r.line.id, d);
-		lengths.set(r.line.id, length);
+			r.bx +
+			offsets.get(`${toSide(r)} ${id}`)! +
+			(r.gutter === undefined ? 0 : 8);
+		const ay = rowY[row(r.a)]! + (r.out > row(r.a) ? CARD.height : 0);
+		const by = rowY[row(r.b)]! + (r.into > row(r.b) ? CARD.height : 0);
+		const y1 = laneY(r.out, lanes.get(r.trunk)!);
+		const corners: Point[] = [
+			[ax, ay],
+			[ax, y1],
+		];
+		const turn = turns.get(id);
+		if (turn) {
+			const among = gutters.get(r.gutter!)!.size;
+			const apart = Math.min(10, (GUTTER - 16) / among);
+			const gx =
+				r.gutter! * COLUMN -
+				GUTTER / 2 +
+				(turn.gutter - (among - 1) / 2) * apart;
+			const y2 = laneY(r.into, turn.into);
+			corners.push([gx, y1], [gx, y2], [bx, y2]);
+		} else corners.push([bx, y1]);
+		corners.push([bx, by]);
+		points.set(id, corners);
+		paths.set(id, rounded(corners));
+		lengths.set(
+			id,
+			corners.reduce((sum, [x, z], i) => {
+				const [px, pz] = corners[i - 1] ?? [x, z];
+				return sum + Math.abs(x - px) + Math.abs(z - pz);
+			}, 0),
+		);
+		const channel = turn ? r.into : r.out;
+		const toMiddle = turn ? corners[3]![0] : ax;
+		if (!turn && stepIn[channel]! >= 17 && Math.abs(bx - ax) > 60)
+			labels.set(id, { x: (ax + bx) / 2, y: y1 });
+		else if (gap(toSide(r)) >= 36 && Math.abs(bx - toMiddle) > 0)
+			labels.set(id, { x: bx, y: (by + corners.at(-2)![1]) / 2 });
+		else if (gap(fromSide(r)) >= 36)
+			labels.set(id, { x: ax, y: (ay + y1) / 2 });
 	}
 
 	const bands: Band[] = [];
 	keys.forEach((k, i) => {
 		const level = Math.floor(k / 1000);
-		const end = (channelY[i + 1] ?? y) + channelHeight[i + 1]! / 2;
+		const end =
+			channelY[i + 1]! +
+			channelHeight[i + 1]! -
+			(newLevel(i + 1) ? LEVEL_GAP : 0);
 		const last = bands[bands.length - 1];
 		if (last?.level === level) last.height = end - last.y;
 		else {
@@ -308,6 +454,7 @@ export function layout(
 	return {
 		boxes,
 		paths,
+		points,
 		labels,
 		lengths,
 		bands,

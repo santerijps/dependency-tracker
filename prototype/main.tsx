@@ -1,6 +1,7 @@
 import {
 	BaseEdge,
 	type Edge,
+	EdgeLabelRenderer,
 	type EdgeProps,
 	Handle,
 	type Node,
@@ -52,6 +53,10 @@ const toggled = <T,>(set: ReadonlySet<T>, v: T): Set<T> => {
 	if (!next.delete(v)) next.add(v);
 	return next;
 };
+
+/** The shape of the map's room, beside the level names. */
+const aspectOf = (el: HTMLElement) =>
+	Math.max(1, el.clientWidth - 148) / Math.max(1, el.clientHeight - 32);
 
 /** The top level; when that is a single node, it is opened. */
 const start = (): Choice => {
@@ -159,13 +164,16 @@ function LineView({ id, data: d }: EdgeProps) {
 				interactionWidth={0}
 			/>
 			{label && !line.contains && line.links.length > 1 && (
-				<text
-					class={`count ${kind}${hot ? " hot" : ""}`}
-					x={label.x}
-					y={label.y}
-				>
-					×{line.links.length}
-				</text>
+				<EdgeLabelRenderer>
+					<span
+						class={`count ${kind}${hot ? " hot" : ""}`}
+						style={{
+							transform: `translate(${label.x}px, ${label.y}px) translate(-50%, -50%)`,
+						}}
+					>
+						×{line.links.length}
+					</span>
+				</EdgeLabelRenderer>
 			)}
 		</>
 	);
@@ -434,7 +442,7 @@ function App() {
 	const canvas = useRef<HTMLDivElement>(null);
 	const started = useRef(0);
 	const flow = useReactFlow();
-	const far = useViewportStore((s) => s.transform[2] < 0.55);
+	const far = useViewportStore((s) => s.transform[2] < 0.5);
 
 	const change = useCallback((fn: () => void) => {
 		started.current = performance.now();
@@ -486,7 +494,7 @@ function App() {
 			return l.contains || l.blocked;
 		});
 		const box = canvas.current;
-		const aspect = box ? box.clientWidth / box.clientHeight : 1.7;
+		const aspect = box ? aspectOf(box) : 1.3;
 		const asking = shown.nodes.length > ASK_ABOVE;
 		const plan = layout(
 			asking && agreed !== shown.nodes.length
@@ -569,9 +577,7 @@ function App() {
 		const routed = layout(
 			shown,
 			kind,
-			canvas.current
-				? canvas.current.clientWidth / canvas.current.clientHeight
-				: 1.7,
+			canvas.current ? aspectOf(canvas.current) : 1.3,
 			[...lines.filter((l) => !all.has(l.id)), ...mine],
 			plan.channels,
 		);
@@ -627,10 +633,8 @@ function App() {
 			}));
 	}, [drawn, lines, hot]);
 
-	// Fit after a change of what is shown, not after selecting.
-	useLayoutEffect(() => {
+	const fit = useCallback(() => {
 		if (!plan.boxes.size) return;
-		const t = started.current;
 		// A small map isn't blown up beyond full size.
 		const box = canvas.current;
 		const width = Math.max(plan.width, (box?.clientWidth ?? 0) - 148);
@@ -647,6 +651,21 @@ function App() {
 				padding: { x: "12px", y: "16px", left: "136px" },
 			},
 		);
+	}, [plan, flow]);
+
+	// The bar above the map takes some of its height, after the map is fitted.
+	useEffect(() => {
+		if (!canvas.current) return;
+		const observer = new ResizeObserver(() => fit());
+		observer.observe(canvas.current);
+		return () => observer.disconnect();
+	}, [fit]);
+
+	// Fit after a change of what is shown, not after selecting.
+	useLayoutEffect(() => {
+		if (!plan.boxes.size) return;
+		const t = started.current;
+		fit();
 		requestAnimationFrame(() =>
 			setTimeout(() => {
 				if (t)
@@ -657,7 +676,7 @@ function App() {
 				started.current = 0;
 			}),
 		);
-	}, [plan, flow]);
+	}, [plan, fit]);
 
 	const deep = Math.max(-1, ...choice.levels);
 	const levelText =
