@@ -334,7 +334,7 @@ one has `−`. Choosing levels or a view clears what was opened and closed by ha
 ### Filters
 
 Five menus that stay the same size however many entries there are. Each shows its state, and the three long
-ones have a search field.
+ones have a search field. `Esc` closes an open menu, here and for workspaces, and leaves the selection as it is.
 
 | Menu          | Shows                           | Entries                                                      |
 | ------------- | ------------------------------- | ------------------------------------------------------------ |
