@@ -49,6 +49,8 @@ export interface Evaluation {
 	 * without any are left out.
 	 */
 	completion: Map<string, Completion>;
+	/** Those bottom nodes, for every node that has any. */
+	parts: Map<string, ReadonlySet<string>>;
 }
 
 export interface Completion {
@@ -187,6 +189,79 @@ export function cyclicLinks(ws: Workspace): Set<string> {
 	return cyclic;
 }
 
+/** What counts towards a node and can be reached without passing a blocked node. */
+function reachable(
+	idx: GraphIndex,
+	blocked: ReadonlySet<string>,
+	id: string,
+): Set<string> {
+	const free = new Set([id]);
+	for (const at of free)
+		for (const kid of idx.counted.get(at) ?? [])
+			if (!blocked.has(kid)) free.add(kid);
+	return free;
+}
+
+export interface Part {
+	id: string;
+	meaning: StatusMeaning;
+	/** Not done, and blocked itself or only reached through blocked nodes. */
+	blocked: boolean;
+}
+
+/** What a node's completion is counted over. Whether the node itself is blocked makes no difference here. */
+export function partsOf(
+	ws: Workspace,
+	idx: GraphIndex,
+	ev: Evaluation,
+	id: string,
+): Part[] {
+	const free = reachable(idx, ev.blocked, id);
+	return [...(ev.parts.get(id) ?? [])].map((part) => {
+		const meaning = statusMeaning(ws, ws.nodes[part]!)!;
+		return {
+			id: part,
+			meaning,
+			blocked: meaning !== "done" && !free.has(part),
+		};
+	});
+}
+
+/**
+ * Why a part of `root` is blocked: what it waits for itself, or else the
+ * nearest blocked nodes that it is in.
+ */
+export function blockers(
+	ws: Workspace,
+	idx: GraphIndex,
+	ev: Evaluation,
+	root: string,
+	id: string,
+): { waitsFor: string[]; within: string[] } {
+	if (ev.blocked.has(id)) {
+		const waits = (idx.out.get(id) ?? [])
+			.filter((l) => ev.links.get(l.id) === "blocked")
+			.map((l) => l.to);
+		return { waitsFor: [...new Set(waits)], within: [] };
+	}
+	const within: string[] = [];
+	const seen = new Set([id]);
+	for (const at of seen) {
+		if (at !== id && ev.blocked.has(at)) {
+			within.push(at);
+			continue;
+		}
+		for (const link of idx.into.get(at) ?? [])
+			if (does(ws, link, "counts") && link.from !== root)
+				seen.add(link.from);
+	}
+	// A way up may also lead out of the root.
+	return {
+		waitsFor: [],
+		within: within.filter((w) => ev.parts.get(w)?.has(id)),
+	};
+}
+
 export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	const cyclic = cyclicLinks(ws);
 	const counted = (id: string) => idx.counted.get(id) ?? [];
@@ -323,16 +398,14 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 			workability.set(id, 100);
 			continue;
 		}
-		// What can be reached without passing a blocked node.
-		const free = new Set([id]);
-		for (const at of free)
-			for (const kid of counted(at)) if (!blocked.has(kid)) free.add(kid);
+		const free = reachable(idx, blocked, id);
 		const open = left.filter((b) => free.has(b)).length;
 		workability.set(id, (100 * open) / left.length);
 	}
 
 	return {
 		completion,
+		parts: new Map([...bottoms].filter(([, b]) => b.size)),
 		links,
 		decided,
 		blocked,

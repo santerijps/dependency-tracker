@@ -221,10 +221,16 @@ progress, worked out from the bottom up. The first row that fits decides:
 
 - Counted over the distinct _bottom nodes_: those below the node with a measured status and no measured children
   of their own. Each counts once, however many ways it is reached.
-- **Done** is the share of them that are done: "40% done". What is in progress adds nothing to it, and it says 100%
-  only when all are done.
+- **Done** is the number and share that are done: "2 done (40%)". What is in progress adds nothing to it, and it says
+  100% only when all are done.
 - **Started** is the number and share that are in progress: "2 started (40%)". Left out when there are none.
 - A node without any shows neither: its own status says it.
+- **Progress** lists those nodes in the side panel. Choosing the figures on a card, or "Progress" in the node's
+  panel, opens it. It has a bar, filters with counts (done, started, not started, blocked) and a search.
+    - What is started comes first, then what isn't, then what is done. Each says its status and its homes.
+    - Blocked are those that can't be worked on now, as in [workability](#workability), with what they wait for, or
+      which node they are in is blocked. That the listed node itself is blocked is said once, at the top.
+    - Choosing one goes to it on the map, and the list stays open. From there its details can be opened.
 - Completion never decides blocking; progress does.
 
 ### Workability
@@ -266,7 +272,7 @@ Pan and zoom by mouse, trackpad, touch and keyboard.
 ### Cards
 
 - A card shows the main type, name, status, completion, blocked and ready, and the properties marked
-  "always show".
+  "always show". Done and started each have a line of their own, below the status.
 - Long content never leaves its card: a name wraps to two lines and is then cut off with an ellipsis, as are
   the type, status and values. The quick peek shows them in full, on hover (mouse) or with the info button.
 - Zoomed out, a card is only its name, larger, and tinted when something in it is blocked. Its `+` or `−`

@@ -777,7 +777,7 @@ const FLOWS = {
 		await t.sample();
 		await t.sees("2 blocked", t.page.locator(".foot"));
 		// What is in progress is started, not partly done.
-		await t.sees("0% done", t.node("Web shop"));
+		await t.sees("0 done (0%)", t.node("Web shop"));
 		await t.sees("1 started (20%)", t.node("Web shop"));
 		await t.select("Identity service");
 		await t.panel.getByLabel("Status").selectOption({ index: 0 });
@@ -789,8 +789,54 @@ const FLOWS = {
 		await t.goTo("Guest checkout");
 		await t.panel.getByLabel("Status").selectOption({ label: "Done" });
 		await t.goTo("Checkout");
-		await t.sees("50% done", t.panel);
+		await t.sees("1 done (50%)", t.panel);
 		await t.shot("half-done");
+	},
+
+	async progress(t) {
+		await t.sample();
+		const row = (name) => t.panel.locator(".parts li", { hasText: name });
+		// From the figures on a card.
+		await t.node("Web shop").locator(".figures").click();
+		await t.sees("0 of 5 done", t.panel);
+		await t.count(t.panel.locator(".parts li"), 5, "nodes that count");
+		await t.sees("Waits for Payments API", row("Pay with card"));
+		await t.shot("list");
+		await t.button("Blocked 1").click();
+		await t.count(t.panel.locator(".parts li"), 1, "blocked nodes");
+		// The list stays while its nodes are visited.
+		await row("Pay with card").locator(".part").click();
+		await t.inView("Pay with card");
+		await t.sees("0 of 5 done", t.panel);
+		await t.shot("visiting");
+		await t.button("All 5").click();
+		await t.page.getByLabel("Find in the list").fill("search");
+		await t.count(
+			t.panel.locator(".parts li"),
+			3,
+			"nodes in Product search",
+		);
+		await t.shot("found");
+		await t.page.getByLabel("Find in the list").fill("nothing like it");
+		await t.sees("Nothing matches", t.panel);
+		await t.page.getByLabel("Find in the list").fill("");
+		await row("Guest checkout").locator(".part").click();
+		await t.settle();
+		await t.button("Open its details").click();
+		await t.panel.getByLabel("Status").selectOption({ label: "Done" });
+		// And from the side panel.
+		await t.goTo("Checkout");
+		await t.panel.locator(".progress-btn").click();
+		await t.sees("1 of 2 done", t.panel);
+		await t.shot("half-done");
+		await t.button("Back to Checkout").click();
+		await t.panel.getByLabel("Name").waitFor();
+		// In link mode, all of the card chooses the node.
+		await t.page.keyboard.press("Escape");
+		await t.page.keyboard.press("l");
+		await t.node("Checkout").locator(".figures").click();
+		await t.sees("Checkout", t.page.locator(".hint"));
+		await t.page.keyboard.press("Escape");
 	},
 
 	async rules(t) {
@@ -1215,6 +1261,9 @@ const FLOWS = {
 		await t.shot("many");
 		await t.select("Payments portfolio 1");
 		await t.shot("selected");
+		await t.panel.locator(".progress-btn").click();
+		await t.shot("progress");
+		await t.select("Payments portfolio 1");
 		await t.page.keyboard.press("o");
 		await t.shot("only");
 		await t.button("Back to the map").click();
@@ -1264,6 +1313,9 @@ const FLOWS = {
 		await t.page.keyboard.press("Escape");
 		await t.goTo("Overlong");
 		await t.shot("node-panel");
+		await t.panel.locator(".progress-btn").click();
+		await t.shot("progress");
+		await t.goTo("Overlong");
 		await t.panel
 			.locator("section", { hasText: "Relies on" })
 			.locator(".list-btn")

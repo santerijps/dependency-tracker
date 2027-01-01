@@ -16,8 +16,10 @@ import type { GraphNode, Link, NodeType, Workspace } from "../model/types";
 import {
 	commit,
 	createNode,
+	derive,
 	getState,
 	openModel,
+	openProgress,
 	problemText,
 	removeNode,
 	select,
@@ -29,12 +31,13 @@ import {
 	useMap,
 	useStore,
 } from "../state/store";
-import { donePct, pct, startedText } from "./format";
+import { doneText, pct, startedText } from "./format";
 import { PropertyField } from "./fields";
 import { Icon } from "./icons";
 import { LinkPanel } from "./LinkPanel";
 import { NodePicker } from "./NodePicker";
 import { StatusPill } from "./nodes";
+import { ProgressPanel } from "./ProgressPanel";
 import {
 	Close,
 	LongList,
@@ -439,7 +442,6 @@ function NodeEditor({ id }: { id: string }) {
 	const status = statusType(ws, node);
 	const openKids = openInside(ws, idx, ev, id);
 	const completion = ev.completion.get(id);
-	const started = startedText(completion);
 	const kids = kidsOf(idx, id);
 	const edit = (
 		patch: { name?: string; description?: string },
@@ -556,28 +558,32 @@ function NodeEditor({ id }: { id: string }) {
 							open={ev.unfinished.get(id)}
 						/>
 						{ev.blocked.has(id) && <StatePill state="blocked" />}
-						{completion && (
-							<span
-								class="pill"
-								title={`${completion.done} of ${completion.total} done`}
-							>
-								{donePct(completion)} done
-							</span>
-						)}
-						{started && (
-							<span
-								class="pill"
-								title={`${completion!.started} of ${completion!.total} in progress`}
-							>
-								{started}
-							</span>
-						)}
 						{ev.workability.has(id) && (
 							<span class="pill">
 								{pct(ev.workability.get(id)!)} workable
 							</span>
 						)}
 					</div>
+					{completion && (
+						<button
+							type="button"
+							class="progress-btn"
+							onClick={() => openProgress(id)}
+						>
+							<span>
+								<b>Progress</b>
+								<small>
+									{[
+										doneText(completion),
+										startedText(completion),
+									]
+										.filter(Boolean)
+										.join(" · ")}
+								</small>
+							</span>
+							<Icon name="right" />
+						</button>
+					)}
 					{types.map((type) => (
 						<TypeFields
 							key={type.id}
@@ -664,6 +670,14 @@ function NodeEditor({ id }: { id: string }) {
 
 export function Inspector() {
 	const selection = useStore((s) => s.selection);
+	const progress = useStore((s) =>
+		s.progress &&
+		s.progress.selection === s.selection &&
+		derive(s.ws).ev.completion.has(s.progress.id)
+			? s.progress.id
+			: undefined,
+	);
+	if (progress) return <ProgressPanel key={`in ${progress}`} id={progress} />;
 	const about =
 		selection?.kind === "node" ? selection.id : selection?.linkIds.join();
 	return (

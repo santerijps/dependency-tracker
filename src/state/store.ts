@@ -110,6 +110,11 @@ export interface AppState {
 	/** What it showed before "Show only", and between one of those and the next. */
 	trail: Choice[];
 	selection: Selection;
+	/**
+	 * The side panel shows what is done and started in this node, for as long as
+	 * this is what is selected: the node, or one chosen in that list.
+	 */
+	progress: { id: string; selection: Selection } | null;
 	panelOpen: boolean;
 	/** The top bar and canvas controls, hidden for more room. */
 	chromeHidden: boolean;
@@ -153,6 +158,7 @@ let state: AppState = {
 	choice: startChoice(noWorkspace, indexGraph(noWorkspace)),
 	trail: [],
 	selection: null,
+	progress: null,
 	panelOpen: false,
 	chromeHidden: readSetting<boolean>("chromeHidden", false),
 	focus: null,
@@ -746,6 +752,22 @@ export function select(selection: Selection): void {
 		selection,
 		panelOpen: selection ? true : s.panelOpen,
 	}));
+}
+
+/** Opens the list of what is done and started in a node, if anything in it has a status. */
+export function openProgress(id: string): void {
+	select({ kind: "node", id });
+	if (derive(state.ws).ev.completion.has(id)) keepProgress(id);
+}
+
+/** Goes to a node from that list, which stays open. */
+export function goToPart(root: string, id: string): void {
+	goTo(id);
+	keepProgress(root);
+}
+
+function keepProgress(id: string): void {
+	setState((s) => ({ progress: { id, selection: s.selection }, peek: null }));
 }
 
 /** Shows the ends of the links, then zooms to them. */

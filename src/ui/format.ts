@@ -92,9 +92,9 @@ export function pct(n: number): string {
 	return `${Math.round(n)}%`;
 }
 
-/** "40%" of what is in a node is done. 100% only when all of it is. */
-export function donePct({ done, total }: Completion): string {
-	return `${Math.floor((100 * done) / total)}%`;
+/** "3 done (60%)": how much of what is in a node is done. 100% only when all of it is. */
+export function doneText({ done, total }: Completion): string {
+	return `${done} done (${Math.floor((100 * done) / total)}%)`;
 }
 
 /** "2 started (40%)": what is in progress; undefined when nothing is. */

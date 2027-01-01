@@ -1099,11 +1099,46 @@ button {
 	flex: none;
 }
 
-.done {
-	font-size: 12.5px;
-	color: var(--mut);
-	white-space: nowrap;
+/* What is done and started in the node, a line each. Opens the list of it. */
+.figures {
+	position: relative;
+	align-self: flex-start;
 	flex: none;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	background: none;
+	font-size: 12.5px;
+	line-height: 19px;
+	text-align: left;
+	color: var(--mut);
+	text-decoration: underline;
+	text-decoration-color: color-mix(in srgb, var(--mut) 45%, transparent);
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.figures > span {
+	display: block;
+	white-space: nowrap;
+}
+
+.figures:hover {
+	color: var(--ink);
+	text-decoration-color: currentColor;
+}
+
+/* A bigger target than one line of text. */
+.figures::after {
+	content: "";
+	position: absolute;
+	inset: -3px -8px;
+}
+
+@media (pointer: coarse) {
+	.figures::after {
+		inset: -8px -12px;
+	}
 }
 
 .card-line {
@@ -2850,6 +2885,275 @@ table.pt {
 .props dd small .icon {
 	width: 12px;
 	height: 12px;
+}
+
+/* ---------- progress in the side panel ---------- */
+
+.progress-btn {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 48px;
+	padding: 6px 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: none;
+	text-align: left;
+	cursor: pointer;
+}
+
+.progress-btn:hover {
+	background: var(--sunk);
+}
+
+.progress-btn b {
+	display: block;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.progress-btn small {
+	font-size: 13px;
+	color: var(--mut);
+}
+
+.panel.progress {
+	display: flex;
+	flex-direction: column;
+}
+
+.panel.progress > * {
+	flex: none;
+}
+
+.back {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	max-width: 100%;
+	min-height: 24px;
+	padding: 0 6px 0 0;
+	border: 0;
+	background: none;
+	color: var(--acc);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.back:hover {
+	text-decoration: underline;
+}
+
+.back .icon {
+	width: 15px;
+	height: 15px;
+	margin-left: -4px;
+}
+
+.back span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.parts-top {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 14px;
+	border-bottom: 1px solid var(--soft);
+}
+
+.parts-sum {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0 10px;
+}
+
+.parts-sum b {
+	font-weight: 600;
+}
+
+.parts-sum span {
+	color: var(--mut);
+}
+
+.dot {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+	background: color-mix(in srgb, var(--unk) 55%, var(--card));
+}
+
+.dot.done {
+	background: var(--met);
+}
+
+.dot.partial {
+	background: var(--warn);
+}
+
+.dot.blocked {
+	background: var(--block);
+}
+
+.parts-bar {
+	display: flex;
+	gap: 2px;
+}
+
+.parts-bar .dot {
+	flex: 1 1 0;
+	min-width: 3px;
+	height: 8px;
+}
+
+.part-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.part-filter {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 34px;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: none;
+	font-size: 13px;
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.part-filter:hover {
+	background: var(--sunk);
+}
+
+.part-filter[aria-pressed="true"] {
+	border-color: var(--acc);
+	background: var(--accbg);
+}
+
+.part-filter b {
+	font-weight: 600;
+}
+
+.part-filter small {
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--mut);
+}
+
+@media (pointer: coarse) {
+	.part-filter {
+		min-height: var(--target);
+	}
+}
+
+.parts-find {
+	position: relative;
+}
+
+.parts-find .icon {
+	position: absolute;
+	top: 50%;
+	left: 10px;
+	width: 16px;
+	height: 16px;
+	transform: translateY(-50%);
+	color: var(--mut);
+	pointer-events: none;
+}
+
+.parts-find .input {
+	padding-left: 34px;
+}
+
+/* Only the list scrolls, unless the screen is too low for that. */
+.panel.progress > .parts {
+	flex: 1 0 200px;
+	height: 0;
+	overflow: auto;
+}
+
+.parts > .muted {
+	padding: 16px 14px;
+}
+
+.parts > .more {
+	margin: 8px;
+}
+
+.parts .list {
+	border: 0;
+	border-radius: 0;
+}
+
+.parts .list:empty {
+	display: none;
+}
+
+.parts .list li {
+	flex-wrap: wrap;
+	gap: 0;
+	padding: 0;
+	border-top: 0;
+	border-bottom: 1px solid var(--soft);
+}
+
+.parts .list li.on {
+	background: var(--accbg);
+}
+
+.parts li > .btn {
+	margin: 0 14px 10px 34px;
+}
+
+.part {
+	display: flex;
+	flex: 1 0 100%;
+	align-items: center;
+	gap: 10px;
+	min-height: 50px;
+	padding: 6px 14px;
+	border: 0;
+	background: none;
+	text-align: left;
+	font-weight: 500;
+	line-height: 19px;
+	cursor: pointer;
+}
+
+.part:hover {
+	background: var(--sunk);
+}
+
+.on > .part:hover {
+	background: none;
+}
+
+.part:focus-visible {
+	outline-offset: -3px;
+}
+
+.part-text {
+	flex: 1;
+}
+
+.part small {
+	display: block;
+	font-size: 12.5px;
+	font-weight: 400;
+	line-height: 17px;
+	color: var(--mut);
 }
 
 /* ---------- link rules ---------- */

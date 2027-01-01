@@ -5,6 +5,7 @@ import type { GraphNode, Workspace } from "../model/types";
 import {
 	derive,
 	getState,
+	openProgress,
 	showPeek,
 	toggleContents,
 	useStore,
@@ -187,20 +188,31 @@ export function CardNode({ id, data }: NodeProps) {
 				>
 					{view.name}
 				</b>
-				{(view.hasStatus || view.done) && (
+				{view.hasStatus && (
 					<div class="card-status">
 						<StatusPill
 							ws={ws}
 							node={node}
 							open={ev.unfinished.get(id)}
 						/>
-						{view.done && <span class="done">{view.done}</span>}
 					</div>
 				)}
-				{view.started && (
-					<div class="card-line note">
-						<span>{view.started}</span>
-					</div>
+				{view.done && (
+					<button
+						type="button"
+						class="figures nodrag nopan"
+						title="What is done and started in it"
+						onClick={(e) => {
+							// In link mode the whole card is there to be chosen.
+							if (getState().linking) return;
+							e.stopPropagation();
+							openProgress(id);
+						}}
+						onDblClick={(e) => e.stopPropagation()}
+					>
+						<span>{view.done}</span>
+						{view.started && <span>{view.started}</span>}
+					</button>
 				)}
 				{(view.blocked || view.ready) && (
 					<div class="card-line">

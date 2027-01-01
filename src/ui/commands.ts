@@ -73,6 +73,7 @@ import {
 	link,
 	mapOf,
 	openModel,
+	openProgress,
 	openSample,
 	openView,
 	pickImportFile,
@@ -555,6 +556,19 @@ function nodeCommands(ws: Workspace, selected: string | undefined): Item[] {
 		about("node-desc", "pen", "Edit description", (id) => ({
 			run: () => editInPanel(id, "node-desc"),
 		})),
+		{
+			...about(
+				"node-progress",
+				"info",
+				"Show progress",
+				(id) => ({ run: () => openProgress(id) }),
+				{ words: "done started percentage completion inside" },
+			),
+			why:
+				selected && !derive(ws).ev.completion.has(selected)
+					? "Nothing in it has a status."
+					: undefined,
+		},
 	];
 	if (node) {
 		const labels = propertyLabels(ws, node);

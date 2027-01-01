@@ -56,18 +56,20 @@ const FEW = 12;
 /** A list that shows its first entries, and the others when asked. */
 export function LongList<T>({
 	items,
+	few = FEW,
 	children,
 }: {
 	items: T[];
+	few?: number;
 	children: (item: T) => ComponentChildren;
 }) {
 	const [all, setAll] = useState(false);
 	// One more is not worth a button.
-	const cut = !all && items.length > FEW + 1;
+	const cut = !all && items.length > few + 1;
 	return (
 		<>
 			<ul class="list">
-				{(cut ? items.slice(0, FEW) : items).map(children)}
+				{(cut ? items.slice(0, few) : items).map(children)}
 			</ul>
 			{cut && (
 				<button
