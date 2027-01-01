@@ -18,7 +18,7 @@ types and levels.
 
 - Two clicks take me from any view to "only apps and APIs" or "features and above".
 - Hiding nodes never hides that something is blocked.
-- Selecting a node shows what it is part of, made of and relies on, whoever makes it.
+- Selecting a node shows what it is part of and made of, and its dependencies and dependents, whoever makes it.
 - One click on any line shows the exact links behind it.
 - I can add a relationship of my own, with its own rules, without touching code.
 
@@ -368,13 +368,13 @@ ones have a search field.
 Selecting a node moves nothing. It fades what isn't related to it and opens the side panel with these groups, each left out when
 empty:
 
-| Group     | Contains                                                                 |
-| --------- | ------------------------------------------------------------------------ |
-| Part of   | Its homes                                                                |
-| Made of   | What it contains, with status, and other homes: "also in Mobile app"     |
-| Relies on | Links that can block, from it or anything inside it, to nodes outside it |
-| Needed by | The same, the other way round                                            |
-| Other     | Links that are only shown, under the relationship's name                 |
+| Group        | Contains                                                                 |
+| ------------ | ------------------------------------------------------------------------ |
+| Part of      | Its homes                                                                |
+| Made of      | What it contains, with status, and other homes: "also in Mobile app"     |
+| Dependencies | Links that can block, from it or anything inside it, to nodes outside it |
+| Dependents   | The same, the other way round                                            |
+| Other        | Links that are only shown, under the relationship's name                 |
 
 Choosing an entry, a search result or **Reveal** shows the nodes by opening one way down to each, through homes that
 are already shown where possible. If a type filter hides one, that type is turned on again.

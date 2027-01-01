@@ -567,7 +567,7 @@ const FLOWS = {
 		await t.button("Back to the map").click();
 		await t.goTo("Mobile app");
 		await t.panel
-			.locator("section", { hasText: "Relies on" })
+			.locator("section", { hasText: "Dependencies" })
 			.locator(".list-btn")
 			.click();
 		await t.sees("Rough link.", t.panel);
@@ -675,7 +675,7 @@ const FLOWS = {
 		await t.shot("no-circle");
 		await t.goTo("Mobile app");
 		await t.panel
-			.locator("section", { hasText: "Relies on" })
+			.locator("section", { hasText: "Dependencies" })
 			.locator(".list-btn")
 			.click();
 		await t.sees("can’t be used here", t.panel);
@@ -1359,14 +1359,14 @@ const FLOWS = {
 		await t.shot("progress");
 		await t.goTo("Overlong");
 		await t.panel
-			.locator("section", { hasText: "Relies on" })
+			.locator("section", { hasText: "Dependencies" })
 			.locator(".list-btn")
 			.first()
 			.click();
 		await t.shot("link-panel");
 		await t.goTo("X");
 		await t.panel
-			.locator("section", { hasText: "Relies on" })
+			.locator("section", { hasText: "Dependencies" })
 			.locator(".list-btn")
 			.first()
 			.click();

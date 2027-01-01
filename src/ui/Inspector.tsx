@@ -337,8 +337,8 @@ function Links({
 	const other = (l: Link) => !is(l, "hides") && !is(l, "blocks");
 	const groups: [string, Link[]][] = [
 		["Made of", out.filter((l) => is(l, "hides"))],
-		["Relies on", out.filter((l) => is(l, "blocks") && !is(l, "hides"))],
-		["Needed by", into.filter((l) => is(l, "blocks") && !is(l, "hides"))],
+		["Dependencies", out.filter((l) => is(l, "blocks") && !is(l, "hides"))],
+		["Dependents", into.filter((l) => is(l, "blocks") && !is(l, "hides"))],
 		["Other links", [...out, ...into].filter(other)],
 	];
 	return (
