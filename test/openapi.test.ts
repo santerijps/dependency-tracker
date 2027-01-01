@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { emptyWorkspace } from "../src/model/edit";
+import { homesOf, indexGraph } from "../src/model/graph";
 import {
 	SpecError,
 	importSpec,
@@ -139,7 +140,7 @@ describe("importing", () => {
 		);
 		expect(ws.nodes[rootId]?.name).toBe("Swagger Petstore");
 		const kids = Object.values(ws.nodes).filter(
-			(n) => n.parentId === rootId,
+			(n) => homesOf(indexGraph(ws), n.id)[0] === rootId,
 		);
 		expect(kids.map((k) => k.name).sort()).toEqual([
 			"GET /pets",
@@ -188,7 +189,7 @@ describe("importing", () => {
 		expect(again.ws.nodes[post.id]?.name).toBe("Create pet");
 		expect(
 			Object.values(again.ws.nodes).filter(
-				(n) => n.parentId === first.rootId,
+				(n) => homesOf(indexGraph(again.ws), n.id)[0] === first.rootId,
 			),
 		).toHaveLength(4);
 		// Types are reused, not duplicated.

@@ -1,8 +1,14 @@
+import {
+	builtInRelationships,
+	CONTAINS,
+	DEPENDS_ON,
+	RELATES_TO,
+} from "./relationships";
 import type {
 	GraphNode,
+	Link,
 	NodeType,
 	PropertyValue,
-	RequiresLink,
 	Rule,
 	StatusMeaning,
 	Workspace,
@@ -371,6 +377,16 @@ const STAGING_PROD_RULES: Rule[] = [
 	},
 ];
 
+/** The type of nodes on each level; the services are beside the app. */
+const LEVELS: [id: string, name: string, typeIds: string[]][] = [
+	["product", "Product", ["app", "service"]],
+	["feature", "Feature", ["feature"]],
+	["story", "Story", ["story", "endpoint"]],
+];
+
+/** Nodes with a second home. */
+const ALSO_IN: [home: string, node: string][] = [["mobile", "pay-card"]];
+
 const LINKS: [from: string, to: string, needs: string][] = [
 	["pay-card", "payments", "card authorisation endpoint"],
 	["search", "inventory", "stock levels per product"],
@@ -381,28 +397,64 @@ const LINKS: [from: string, to: string, needs: string][] = [
 /** A small web shop: the sample workspace shown in the designs. */
 export function sampleWorkspace(): Workspace {
 	const nodes: Record<string, GraphNode> = {};
-	for (const [id, name, description, typeId, parentId, values] of NODES) {
+	const links: Record<string, Link> = {};
+	const link = (
+		relationshipId: string,
+		from: string,
+		to: string,
+		note = "",
+	) => {
+		const id = `${from}--${to}`;
+		links[id] = { id, relationshipId, from, to, note };
+	};
+	for (const [id, name, description, typeId, homeId, values] of NODES) {
 		nodes[id] = {
 			id,
 			name,
 			description,
 			typeIds: typeId ? [typeId] : [],
-			parentId,
 			values: values ?? {},
 		};
+		if (homeId) link(CONTAINS, homeId, id);
 	}
-	const links: Record<string, RequiresLink> = {};
-	for (const [from, to, needs] of LINKS) {
-		const id = `${from}--${to}`;
-		links[id] = { id, from, to, needs };
-	}
+	for (const [home, node] of ALSO_IN) link(CONTAINS, home, node);
+	for (const [from, to, note] of LINKS) link(DEPENDS_ON, from, to, note);
+	link(RELATES_TO, "filters", "stock-badge", "same result list");
 	links["search--inventory"]!.rules = STAGING_PROD_RULES;
 	links["search--inventory"]!.fallback = "blocked";
 	return {
 		id: "sample",
 		name: "Sample: web shop",
+		levels: LEVELS.map(([id, name]) => ({ id, name })),
+		types: Object.fromEntries(
+			TYPES.map((t) => [
+				t.id,
+				{
+					...t,
+					levelId: LEVELS.find(([, , ids]) =>
+						ids.includes(t.id),
+					)?.[0],
+				},
+			]),
+		),
+		relationships: builtInRelationships(),
 		nodes,
 		links,
-		types: Object.fromEntries(TYPES.map((t) => [t.id, t])),
+		views: [
+			{
+				id: "products",
+				name: "Products only",
+				levels: { only: ["product"] },
+				hiddenTypeIds: [],
+				hiddenRelationshipIds: [],
+			},
+			{
+				id: "apps",
+				name: "Apps and features",
+				levels: { downTo: "feature" },
+				hiddenTypeIds: ["service"],
+				hiddenRelationshipIds: [],
+			},
+		],
 	};
 }

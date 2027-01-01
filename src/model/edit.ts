@@ -1,32 +1,35 @@
-import type { GraphNode, RequiresLink, Workspace } from "./types";
+import { type GraphIndex, goesWith, indexGraph } from "./graph";
+import { newId } from "./id";
+import {
+	builtInRelationships,
+	type Circle,
+	circleWith,
+	CONTAINS,
+	does,
+	typeProblem,
+} from "./relationships";
+import type { GraphNode, Link, Workspace } from "./types";
 
-export function newId(): string {
-	return crypto.randomUUID();
-}
+export { newId };
 
 export function emptyWorkspace(name: string): Workspace {
-	return { id: newId(), name, nodes: {}, links: {}, types: {} };
+	return {
+		id: newId(),
+		name,
+		levels: [],
+		types: {},
+		relationships: builtInRelationships(),
+		nodes: {},
+		links: {},
+		views: [],
+	};
 }
 
-/** The node and all its descendants. */
-export function subtree(ws: Workspace, id: string): Set<string> {
-	const out = new Set<string>([id]);
-	let grew = true;
-	while (grew) {
-		grew = false;
-		for (const node of Object.values(ws.nodes)) {
-			if (node.parentId && out.has(node.parentId) && !out.has(node.id)) {
-				out.add(node.id);
-				grew = true;
-			}
-		}
-	}
-	return out;
-}
-
+/** Adds a node, and a `contains` link to it when it has a home. */
 export function addNode(
 	ws: Workspace,
 	fields: Partial<Omit<GraphNode, "id">> = {},
+	homeId?: string,
 ): [Workspace, string] {
 	const id = newId();
 	const node: GraphNode = {
@@ -34,48 +37,30 @@ export function addNode(
 		name: fields.name ?? "",
 		description: fields.description ?? "",
 		typeIds: fields.typeIds ?? [],
-		parentId:
-			fields.parentId && ws.nodes[fields.parentId]
-				? fields.parentId
-				: undefined,
 		values: fields.values ?? {},
 	};
-	return [{ ...ws, nodes: { ...ws.nodes, [id]: node } }, id];
+	const next = { ...ws, nodes: { ...ws.nodes, [id]: node } };
+	if (!homeId || !ws.nodes[homeId]) return [next, id];
+	return [putLink(next, newLink(CONTAINS, homeId, id)), id];
 }
 
 export function updateNode(
 	ws: Workspace,
 	id: string,
-	patch: Partial<Omit<GraphNode, "id" | "parentId">>,
+	patch: Partial<Omit<GraphNode, "id">>,
 ): Workspace {
 	const node = ws.nodes[id];
 	if (!node) return ws;
 	return { ...ws, nodes: { ...ws.nodes, [id]: { ...node, ...patch } } };
 }
 
-/** Nodes that `id` may move under: anything outside its own subtree. */
-export function canMoveTo(
+/** Deletes the node, what is inside it with no other home, and all their links. */
+export function deleteNode(
 	ws: Workspace,
 	id: string,
-	parentId: string | undefined,
-): boolean {
-	if (!parentId) return true;
-	return !!ws.nodes[parentId] && !subtree(ws, id).has(parentId);
-}
-
-export function moveNode(
-	ws: Workspace,
-	id: string,
-	parentId: string | undefined,
+	idx: GraphIndex = indexGraph(ws),
 ): Workspace {
-	const node = ws.nodes[id];
-	if (!node || !canMoveTo(ws, id, parentId)) return ws;
-	return { ...ws, nodes: { ...ws.nodes, [id]: { ...node, parentId } } };
-}
-
-/** Deletes the node, its descendants and every link touching them. */
-export function deleteNode(ws: Workspace, id: string): Workspace {
-	const gone = subtree(ws, id);
+	const { gone } = goesWith(idx, id);
 	const nodes = Object.fromEntries(
 		Object.entries(ws.nodes).filter(([k]) => !gone.has(k)),
 	);
@@ -87,36 +72,81 @@ export function deleteNode(ws: Workspace, id: string): Workspace {
 	return { ...ws, nodes, links };
 }
 
-export type AddLinkError = "self" | "duplicate" | "missing";
+// ——— Links ———
+
+function newLink(
+	relationshipId: string,
+	from: string,
+	to: string,
+	note = "",
+): Link {
+	return { id: newId(), relationshipId, from, to, note };
+}
+
+function putLink(ws: Workspace, link: Link): Workspace {
+	return { ...ws, links: { ...ws.links, [link.id]: link } };
+}
+
+export type LinkProblem =
+	| { kind: "missing" }
+	| { kind: "self" }
+	| { kind: "duplicate"; linkId: string }
+	| { kind: "types"; why: string }
+	| { kind: "circle"; circle: Circle };
+
+/** Why the link, new or changed, can't be made; undefined when it can. */
+export function linkProblem(
+	ws: Workspace,
+	link: Link,
+): LinkProblem | undefined {
+	const rel = ws.relationships[link.relationshipId];
+	const { from, to } = link;
+	if (!rel || !ws.nodes[from] || !ws.nodes[to]) return { kind: "missing" };
+	if (from === to) return { kind: "self" };
+	const same = Object.values(ws.links).find(
+		(l) =>
+			l.id !== link.id &&
+			l.relationshipId === rel.id &&
+			((l.from === from && l.to === to) ||
+				(rel.bothWays && l.from === to && l.to === from)),
+	);
+	if (same) return { kind: "duplicate", linkId: same.id };
+	const why = typeProblem(ws, rel, from, to);
+	if (why) return { kind: "types", why };
+	const circle = circleWith(ws, link);
+	return circle && { kind: "circle", circle };
+}
 
 export function addLink(
 	ws: Workspace,
+	relationshipId: string,
 	from: string,
 	to: string,
-	needs = "",
-): [Workspace, string] | AddLinkError {
-	if (!ws.nodes[from] || !ws.nodes[to]) return "missing";
-	if (from === to) return "self";
-	if (Object.values(ws.links).some((l) => l.from === from && l.to === to))
-		return "duplicate";
-	const id = newId();
-	const link: RequiresLink = { id, from, to, needs };
-	return [{ ...ws, links: { ...ws.links, [id]: link } }, id];
+	note = "",
+): [Workspace, string] | LinkProblem {
+	const link = newLink(relationshipId, from, to, note);
+	return linkProblem(ws, link) ?? [putLink(ws, link), link.id];
 }
 
+/** Changes a link; when its new ends or relationship don't fit, it stays as it is. */
 export function updateLink(
 	ws: Workspace,
 	id: string,
-	patch: Partial<Omit<RequiresLink, "id">>,
+	patch: Partial<Omit<Link, "id">>,
 ): Workspace {
 	const link = ws.links[id];
 	if (!link) return ws;
 	const next = { ...link, ...patch };
-	if (!ws.nodes[next.from] || !ws.nodes[next.to] || next.from === next.to)
-		return ws;
-	// Moving an end makes it a new link: the rough marker no longer applies.
-	if (patch.from || patch.to) next.roughAccepted = undefined;
-	return { ...ws, links: { ...ws.links, [id]: next } };
+	if (patch.from || patch.to || patch.relationshipId) {
+		if (linkProblem(ws, next)) return ws;
+		// Moving an end makes it a new link: the rough marker no longer applies.
+		next.roughAccepted = undefined;
+		if (!does(ws, next, "blocks")) {
+			next.rules = undefined;
+			next.fallback = undefined;
+		}
+	}
+	return putLink(ws, next);
 }
 
 export function deleteLink(ws: Workspace, id: string): Workspace {
@@ -140,22 +170,12 @@ export function duplicateWorkspace(ws: Workspace, name: string): Workspace {
 	const nodes: Workspace["nodes"] = {};
 	for (const n of Object.values(ws.nodes)) {
 		const id = map(n.id);
-		nodes[id] = {
-			...n,
-			id,
-			parentId: n.parentId ? map(n.parentId) : undefined,
-		};
+		nodes[id] = { ...n, id };
 	}
 	const links: Workspace["links"] = {};
 	for (const l of Object.values(ws.links)) {
 		const id = newId();
 		links[id] = { ...l, id, from: map(l.from), to: map(l.to) };
 	}
-	return {
-		...structuredClone(ws),
-		id: newId(),
-		name,
-		nodes,
-		links,
-	};
+	return { ...structuredClone(ws), id: newId(), name, nodes, links };
 }

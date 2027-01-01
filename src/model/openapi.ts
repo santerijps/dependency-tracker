@@ -1,4 +1,6 @@
 import { addNode, newId, updateNode } from "./edit";
+import { homesOf, indexGraph, kidsOf } from "./graph";
+import { addLevel, setTypeLevel } from "./levels";
 import { addNodeType, nodeTypes } from "./schema";
 import type {
 	EnumOption,
@@ -408,7 +410,31 @@ function same(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
 }
 
 /**
- * Adds the spec as a new top-level node, or merges it into `targetId`:
+ * Gives types made by the import a level: APIs are beside the top one, and
+ * endpoints on the lowest, which must be another.
+ */
+function placeTypes(
+	ws0: Workspace,
+	before: Workspace,
+	apiId: string,
+	endpointId: string,
+): Workspace {
+	let ws = ws0;
+	if (!before.types[apiId]) {
+		if (!ws.levels.length) [ws] = addLevel(ws, "API");
+		ws = setTypeLevel(ws, apiId, ws.levels[0]!.id);
+	}
+	if (!before.types[endpointId]) {
+		const api = ws.types[apiId]?.levelId;
+		if (!ws.levels.length || ws.levels.at(-1)!.id === api)
+			[ws] = addLevel(ws, "Endpoint");
+		ws = setTypeLevel(ws, endpointId, ws.levels.at(-1)!.id);
+	}
+	return ws;
+}
+
+/**
+ * Adds the spec as a new node, or merges it into `targetId`:
  * operations are matched by method and path; matched nodes keep their name,
  * links and status, and get the spec's latest schemas.
  */
@@ -423,7 +449,7 @@ export function importSpec(
 		"Endpoint",
 		ENDPOINT_FIELDS,
 	);
-	let ws = wsTypes;
+	let ws = placeTypes(wsTypes, ws0, apiType.id, endpointType.id);
 	let rootId: string;
 	const target = targetId ? ws.nodes[targetId] : undefined;
 	if (target) {
@@ -457,8 +483,8 @@ export function importSpec(
 	// Existing endpoints under the root, by "METHOD path".
 	const existing = new Map<string, string>();
 	if (ep.method && ep.path)
-		for (const node of Object.values(ws.nodes)) {
-			if (node.parentId !== rootId) continue;
+		for (const id of kidsOf(indexGraph(ws), rootId)) {
+			const node = ws.nodes[id]!;
 			const m = methodOf(node.values[ep.method.id]);
 			const p = node.values[ep.path.id];
 			if (m && typeof p === "string") existing.set(`${m} ${p}`, node.id);
@@ -488,13 +514,16 @@ export function importSpec(
 		const node = nodeId ? ws.nodes[nodeId] : undefined;
 		if (!node) {
 			let id: string;
-			[ws, id] = addNode(ws, {
-				name: key,
-				description: op.summary,
-				typeIds: [endpointType.id],
-				parentId: rootId,
-				values,
-			});
+			[ws, id] = addNode(
+				ws,
+				{
+					name: key,
+					description: op.summary,
+					typeIds: [endpointType.id],
+					values,
+				},
+				rootId,
+			);
 			rows.push({
 				method: op.method,
 				path: op.path,
@@ -545,11 +574,13 @@ export function mergeCandidates(ws: Workspace, spec: ApiSpec): string[] {
 	const keys = new Set(spec.operations.map((o) => `${o.method} ${o.path}`));
 	const score = new Map<string, number>();
 	const matched = new Set<string>();
+	const idx = indexGraph(ws);
 	const add = (id: string, n: number) =>
 		score.set(id, (score.get(id) ?? 0) + n);
 	for (const node of Object.values(ws.nodes)) {
 		if (node.name.trim().toLowerCase() === title) add(node.id, 2);
-		if (!node.parentId) continue;
+		const homes = homesOf(idx, node.id);
+		if (!homes.length) continue;
 		const byName = (type: NodeType, n: string) =>
 			type.properties.find((p) => p.name.trim().toLowerCase() === n);
 		const type = nodeTypes(ws, node).find(
@@ -564,9 +595,11 @@ export function mergeCandidates(ws: Workspace, spec: ApiSpec): string[] {
 		).toUpperCase();
 		if (!keys.has(`${method} ${String(node.values[p.id])}`)) continue;
 		// Any matching endpoint counts 1; more matches rank higher.
-		if (!matched.has(node.parentId)) add(node.parentId, 1);
-		matched.add(node.parentId);
-		add(node.parentId, 1 / keys.size);
+		for (const home of homes) {
+			if (!matched.has(home)) add(home, 1);
+			matched.add(home);
+			add(home, 1 / keys.size);
+		}
 	}
 	return [...score].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }

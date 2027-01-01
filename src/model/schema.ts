@@ -1,4 +1,4 @@
-import { newId } from "./edit";
+import { newId } from "./id";
 import type {
 	EnumOption,
 	GraphNode,
@@ -259,7 +259,9 @@ export function addType(ws: Workspace, name: string): [Workspace, string] {
 export function updateType(
 	ws: Workspace,
 	id: string,
-	patch: Partial<Pick<NodeType, "name" | "statusPropertyId" | "addToNew">>,
+	patch: Partial<
+		Pick<NodeType, "name" | "statusPropertyId" | "addToNew" | "levelId">
+	>,
 ): Workspace {
 	const type = ws.types[id];
 	if (!type) return ws;
@@ -290,7 +292,25 @@ export function deleteType(ws: Workspace, id: string): Workspace {
 		next = removeNodeType(next, node.id, id);
 	const types = { ...ws.types };
 	delete types[id];
-	return { ...next, types };
+	const without = (ids: string[] | undefined) => ids?.filter((t) => t !== id);
+	return {
+		...next,
+		types,
+		relationships: Object.fromEntries(
+			Object.entries(ws.relationships).map(([key, r]) => [
+				key,
+				{
+					...r,
+					fromTypeIds: without(r.fromTypeIds),
+					toTypeIds: without(r.toTypeIds),
+				},
+			]),
+		),
+		views: ws.views.map((v) => ({
+			...v,
+			hiddenTypeIds: v.hiddenTypeIds.filter((t) => t !== id),
+		})),
+	};
 }
 
 export function defaultOptions(): EnumOption[] {

@@ -1,0 +1,2840 @@
+{
+	"sample": {
+		"file": {
+			"format": "dependency-tracker",
+			"version": 2,
+			"workspace": {
+				"id": "sample",
+				"name": "Sample: web shop",
+				"nodes": {
+					"web": {
+						"id": "web",
+						"name": "Web shop",
+						"description": "Customer-facing storefront",
+						"typeIds": ["app"],
+						"values": {
+							"app-status": "in-progress",
+							"app-release": "2027.1"
+						}
+					},
+					"checkout": {
+						"id": "checkout",
+						"name": "Checkout",
+						"description": "",
+						"typeIds": ["feature"],
+						"parentId": "web",
+						"values": { "feature-status": "in-progress" }
+					},
+					"pay-card": {
+						"id": "pay-card",
+						"name": "Pay with card",
+						"description": "Card form and 3-D Secure",
+						"typeIds": ["story"],
+						"parentId": "checkout",
+						"values": { "story-status": "to-do" }
+					},
+					"guest": {
+						"id": "guest",
+						"name": "Guest checkout",
+						"description": "Buy without an account",
+						"typeIds": ["story"],
+						"parentId": "checkout",
+						"values": { "story-status": "to-do" }
+					},
+					"search": {
+						"id": "search",
+						"name": "Product search",
+						"description": "Find products, show stock",
+						"typeIds": ["feature"],
+						"parentId": "web",
+						"values": {
+							"feature-status": "in-progress",
+							"feature-target": "2027-03-31",
+							"feature-min-inventory": 3
+						}
+					},
+					"search-box": {
+						"id": "search-box",
+						"name": "Search box",
+						"description": "Type-ahead suggestions",
+						"typeIds": ["story"],
+						"parentId": "search",
+						"values": { "story-status": "doing" }
+					},
+					"filters": {
+						"id": "filters",
+						"name": "Filters",
+						"description": "Price, brand and size",
+						"typeIds": ["story"],
+						"parentId": "search",
+						"values": { "story-status": "to-do" }
+					},
+					"stock-badge": {
+						"id": "stock-badge",
+						"name": "Stock badge",
+						"description": "Show “3 left” on results",
+						"typeIds": ["story"],
+						"parentId": "search",
+						"values": { "story-status": "to-do" }
+					},
+					"mobile": {
+						"id": "mobile",
+						"name": "Mobile app",
+						"description": "Native wrapper. Scope still unclear.",
+						"typeIds": [],
+						"values": {}
+					},
+					"payments": {
+						"id": "payments",
+						"name": "Payments API",
+						"description": "Card and invoice payments",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "in-progress",
+							"service-owner": "Payments team",
+							"service-staging": "deployed",
+							"service-prod": "not-deployed",
+							"service-version": 3.2,
+							"service-sla": 99.9,
+							"service-docs": "https://docs.example.com/payments"
+						}
+					},
+					"pay-create": {
+						"id": "pay-create",
+						"name": "Create payment",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"parentId": "payments",
+						"values": {
+							"endpoint-method": "post",
+							"endpoint-path": "/payments"
+						}
+					},
+					"pay-get": {
+						"id": "pay-get",
+						"name": "Get payment",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"parentId": "payments",
+						"values": {
+							"endpoint-method": "get",
+							"endpoint-path": "/payments/{id}"
+						}
+					},
+					"pay-refund": {
+						"id": "pay-refund",
+						"name": "Refund payment",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"parentId": "payments",
+						"values": {
+							"endpoint-method": "post",
+							"endpoint-path": "/payments/{id}/refunds"
+						}
+					},
+					"inventory": {
+						"id": "inventory",
+						"name": "Inventory service",
+						"description": "Stock levels and reservations",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "done",
+							"service-owner": "Stock team",
+							"service-staging": "deployed",
+							"service-prod": "not-deployed",
+							"service-version": 3.2,
+							"service-sla": 99.5
+						}
+					},
+					"identity": {
+						"id": "identity",
+						"name": "Identity service",
+						"description": "Sign-in and tokens",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "done",
+							"service-prod": "deployed"
+						}
+					}
+				},
+				"links": {
+					"pay-card--payments": {
+						"id": "pay-card--payments",
+						"from": "pay-card",
+						"to": "payments",
+						"needs": "card authorisation endpoint"
+					},
+					"search--inventory": {
+						"id": "search--inventory",
+						"from": "search",
+						"to": "inventory",
+						"needs": "stock levels per product",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						],
+						"fallback": "blocked"
+					},
+					"mobile--payments": {
+						"id": "mobile--payments",
+						"from": "mobile",
+						"to": "payments",
+						"needs": "refunds?"
+					},
+					"payments--identity": {
+						"id": "payments--identity",
+						"from": "payments",
+						"to": "identity",
+						"needs": "token introspection"
+					}
+				},
+				"types": {
+					"app": {
+						"id": "app",
+						"name": "App",
+						"statusPropertyId": "app-status",
+						"properties": [
+							{
+								"id": "app-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "planned",
+										"label": "Planned",
+										"meaning": "notDone"
+									},
+									{
+										"id": "in-progress",
+										"label": "In progress",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							},
+							{
+								"id": "app-release",
+								"name": "Release",
+								"kind": "text",
+								"required": false,
+								"alwaysShow": true
+							}
+						]
+					},
+					"feature": {
+						"id": "feature",
+						"name": "Feature",
+						"statusPropertyId": "feature-status",
+						"properties": [
+							{
+								"id": "feature-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "planned",
+										"label": "Planned",
+										"meaning": "notDone"
+									},
+									{
+										"id": "in-progress",
+										"label": "In progress",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							},
+							{
+								"id": "feature-target",
+								"name": "Target",
+								"kind": "date",
+								"required": false,
+								"alwaysShow": true
+							},
+							{
+								"id": "feature-min-inventory",
+								"name": "Min inventory API",
+								"kind": "number",
+								"required": false,
+								"alwaysShow": false
+							}
+						]
+					},
+					"story": {
+						"id": "story",
+						"name": "Story",
+						"statusPropertyId": "story-status",
+						"properties": [
+							{
+								"id": "story-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "to-do",
+										"label": "To do",
+										"meaning": "notDone"
+									},
+									{
+										"id": "doing",
+										"label": "Doing",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							}
+						]
+					},
+					"service": {
+						"id": "service",
+						"name": "Service",
+						"statusPropertyId": "service-status",
+						"properties": [
+							{
+								"id": "service-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "in-progress",
+										"label": "In progress",
+										"meaning": "notDone"
+									},
+									{
+										"id": "in-review",
+										"label": "In review",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							},
+							{
+								"id": "service-owner",
+								"name": "Owner",
+								"kind": "text",
+								"required": false,
+								"alwaysShow": false
+							},
+							{
+								"id": "service-staging",
+								"name": "Staging",
+								"kind": "enum",
+								"required": false,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "not-deployed",
+										"label": "Not deployed"
+									},
+									{ "id": "deployed", "label": "Deployed" }
+								]
+							},
+							{
+								"id": "service-prod",
+								"name": "Prod",
+								"kind": "enum",
+								"required": false,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "not-deployed",
+										"label": "Not deployed"
+									},
+									{ "id": "deployed", "label": "Deployed" }
+								]
+							},
+							{
+								"id": "service-version",
+								"name": "API version",
+								"kind": "number",
+								"required": false,
+								"alwaysShow": false
+							},
+							{
+								"id": "service-sla",
+								"name": "SLA (%)",
+								"kind": "number",
+								"required": false,
+								"alwaysShow": false,
+								"min": 0,
+								"max": 100
+							},
+							{
+								"id": "service-docs",
+								"name": "Docs",
+								"kind": "url",
+								"required": false,
+								"alwaysShow": false
+							}
+						]
+					},
+					"endpoint": {
+						"id": "endpoint",
+						"name": "Endpoint",
+						"properties": [
+							{
+								"id": "endpoint-method",
+								"name": "Method",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{ "id": "get", "label": "GET" },
+									{ "id": "post", "label": "POST" },
+									{ "id": "put", "label": "PUT" },
+									{ "id": "patch", "label": "PATCH" },
+									{ "id": "delete", "label": "DELETE" }
+								]
+							},
+							{
+								"id": "endpoint-path",
+								"name": "Path",
+								"kind": "text",
+								"required": true,
+								"alwaysShow": true
+							}
+						]
+					}
+				}
+			}
+		},
+		"links": {
+			"pay-card--payments": "blocked",
+			"search--inventory": "warning",
+			"mobile--payments": "blocked",
+			"payments--identity": "met"
+		},
+		"blocked": ["mobile", "pay-card"],
+		"progress": {
+			"web": "warning",
+			"checkout": "warning",
+			"pay-card": "blocked",
+			"guest": "blocked",
+			"search": "warning",
+			"search-box": "warning",
+			"filters": "blocked",
+			"stock-badge": "blocked",
+			"mobile": "unknown",
+			"payments": "blocked",
+			"pay-create": "unknown",
+			"pay-get": "unknown",
+			"pay-refund": "unknown",
+			"inventory": "met",
+			"identity": "met"
+		},
+		"ready": {
+			"pay-card": { "met": 0, "total": 1 },
+			"search": { "met": 0, "total": 1 },
+			"mobile": { "met": 0, "total": 1 },
+			"payments": { "met": 1, "total": 1 }
+		},
+		"inside": { "web": 1, "checkout": 1 }
+	},
+	"random": {
+		"file": {
+			"format": "dependency-tracker",
+			"version": 2,
+			"workspace": {
+				"id": "sample",
+				"name": "Random",
+				"nodes": {
+					"n0": {
+						"id": "n0",
+						"name": "Node 0",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "done",
+							"feature-min-inventory": 2
+						}
+					},
+					"n1": {
+						"id": "n1",
+						"name": "Node 1",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "done",
+							"feature-min-inventory": 1
+						}
+					},
+					"n2": {
+						"id": "n2",
+						"name": "Node 2",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {}
+					},
+					"n3": {
+						"id": "n3",
+						"name": "Node 3",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "done" }
+					},
+					"n4": {
+						"id": "n4",
+						"name": "Node 4",
+						"description": "",
+						"typeIds": [],
+						"values": {}
+					},
+					"n5": {
+						"id": "n5",
+						"name": "Node 5",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {}
+					},
+					"n6": {
+						"id": "n6",
+						"name": "Node 6",
+						"description": "",
+						"typeIds": [],
+						"values": {}
+					},
+					"n7": {
+						"id": "n7",
+						"name": "Node 7",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "done" },
+						"parentId": "n1"
+					},
+					"n8": {
+						"id": "n8",
+						"name": "Node 8",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n2"
+					},
+					"n9": {
+						"id": "n9",
+						"name": "Node 9",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "in-progress",
+							"feature-min-inventory": 3
+						},
+						"parentId": "n0"
+					},
+					"n10": {
+						"id": "n10",
+						"name": "Node 10",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "in-progress",
+							"service-prod": "not-deployed",
+							"service-staging": "not-deployed",
+							"service-version": 3
+						},
+						"parentId": "n4"
+					},
+					"n11": {
+						"id": "n11",
+						"name": "Node 11",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "done" },
+						"parentId": "n2"
+					},
+					"n12": {
+						"id": "n12",
+						"name": "Node 12",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "planned",
+							"feature-min-inventory": 1
+						},
+						"parentId": "n9"
+					},
+					"n13": {
+						"id": "n13",
+						"name": "Node 13",
+						"description": "",
+						"typeIds": ["app"],
+						"values": {},
+						"parentId": "n6"
+					},
+					"n14": {
+						"id": "n14",
+						"name": "Node 14",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": { "feature-min-inventory": 3 },
+						"parentId": "n11"
+					},
+					"n15": {
+						"id": "n15",
+						"name": "Node 15",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-prod": "not-deployed",
+							"service-staging": "deployed",
+							"service-version": 1
+						},
+						"parentId": "n4"
+					},
+					"n16": {
+						"id": "n16",
+						"name": "Node 16",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "in-progress",
+							"feature-min-inventory": 1
+						},
+						"parentId": "n4"
+					},
+					"n17": {
+						"id": "n17",
+						"name": "Node 17",
+						"description": "",
+						"typeIds": [],
+						"values": {},
+						"parentId": "n15"
+					},
+					"n18": {
+						"id": "n18",
+						"name": "Node 18",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "planned",
+							"feature-min-inventory": 2
+						},
+						"parentId": "n2"
+					},
+					"n19": {
+						"id": "n19",
+						"name": "Node 19",
+						"description": "",
+						"typeIds": [],
+						"values": {},
+						"parentId": "n14"
+					},
+					"n20": {
+						"id": "n20",
+						"name": "Node 20",
+						"description": "",
+						"typeIds": [],
+						"values": {}
+					},
+					"n21": {
+						"id": "n21",
+						"name": "Node 21",
+						"description": "",
+						"typeIds": ["story"],
+						"values": { "story-status": "done" },
+						"parentId": "n13"
+					},
+					"n22": {
+						"id": "n22",
+						"name": "Node 22",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "in-progress",
+							"feature-min-inventory": 2
+						},
+						"parentId": "n15"
+					},
+					"n23": {
+						"id": "n23",
+						"name": "Node 23",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "done" }
+					},
+					"n24": {
+						"id": "n24",
+						"name": "Node 24",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "done",
+							"feature-min-inventory": 3
+						},
+						"parentId": "n22"
+					},
+					"n25": {
+						"id": "n25",
+						"name": "Node 25",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n3"
+					},
+					"n26": {
+						"id": "n26",
+						"name": "Node 26",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "planned",
+							"feature-min-inventory": 3
+						}
+					},
+					"n27": {
+						"id": "n27",
+						"name": "Node 27",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-prod": "deployed",
+							"service-staging": "deployed",
+							"service-version": 3
+						},
+						"parentId": "n15"
+					},
+					"n28": {
+						"id": "n28",
+						"name": "Node 28",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n26"
+					},
+					"n29": {
+						"id": "n29",
+						"name": "Node 29",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "planned" }
+					},
+					"n30": {
+						"id": "n30",
+						"name": "Node 30",
+						"description": "",
+						"typeIds": [],
+						"values": {}
+					},
+					"n31": {
+						"id": "n31",
+						"name": "Node 31",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n4"
+					},
+					"n32": {
+						"id": "n32",
+						"name": "Node 32",
+						"description": "",
+						"typeIds": ["story"],
+						"values": { "story-status": "to-do" },
+						"parentId": "n12"
+					},
+					"n33": {
+						"id": "n33",
+						"name": "Node 33",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n7"
+					},
+					"n34": {
+						"id": "n34",
+						"name": "Node 34",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "in-progress",
+							"service-prod": "not-deployed",
+							"service-staging": "not-deployed",
+							"service-version": 3
+						},
+						"parentId": "n27"
+					},
+					"n35": {
+						"id": "n35",
+						"name": "Node 35",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "in-progress" }
+					},
+					"n36": {
+						"id": "n36",
+						"name": "Node 36",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": { "feature-min-inventory": 2 },
+						"parentId": "n26"
+					},
+					"n37": {
+						"id": "n37",
+						"name": "Node 37",
+						"description": "",
+						"typeIds": ["story"],
+						"values": { "story-status": "done" },
+						"parentId": "n15"
+					},
+					"n38": {
+						"id": "n38",
+						"name": "Node 38",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": { "feature-min-inventory": 3 },
+						"parentId": "n32"
+					},
+					"n39": {
+						"id": "n39",
+						"name": "Node 39",
+						"description": "",
+						"typeIds": [],
+						"values": {}
+					},
+					"n40": {
+						"id": "n40",
+						"name": "Node 40",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "in-progress",
+							"feature-min-inventory": 2
+						}
+					},
+					"n41": {
+						"id": "n41",
+						"name": "Node 41",
+						"description": "",
+						"typeIds": [],
+						"values": {},
+						"parentId": "n3"
+					},
+					"n42": {
+						"id": "n42",
+						"name": "Node 42",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "in-review",
+							"service-prod": "not-deployed",
+							"service-staging": "not-deployed",
+							"service-version": 4
+						},
+						"parentId": "n5"
+					},
+					"n43": {
+						"id": "n43",
+						"name": "Node 43",
+						"description": "",
+						"typeIds": [],
+						"values": {},
+						"parentId": "n5"
+					},
+					"n44": {
+						"id": "n44",
+						"name": "Node 44",
+						"description": "",
+						"typeIds": [],
+						"values": {}
+					},
+					"n45": {
+						"id": "n45",
+						"name": "Node 45",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "done" },
+						"parentId": "n34"
+					},
+					"n46": {
+						"id": "n46",
+						"name": "Node 46",
+						"description": "",
+						"typeIds": [],
+						"values": {},
+						"parentId": "n37"
+					},
+					"n47": {
+						"id": "n47",
+						"name": "Node 47",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "in-progress",
+							"service-prod": "deployed",
+							"service-staging": "not-deployed",
+							"service-version": 2
+						}
+					},
+					"n48": {
+						"id": "n48",
+						"name": "Node 48",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n43"
+					},
+					"n49": {
+						"id": "n49",
+						"name": "Node 49",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "planned",
+							"feature-min-inventory": 3
+						},
+						"parentId": "n34"
+					},
+					"n50": {
+						"id": "n50",
+						"name": "Node 50",
+						"description": "",
+						"typeIds": ["app"],
+						"values": {}
+					},
+					"n51": {
+						"id": "n51",
+						"name": "Node 51",
+						"description": "",
+						"typeIds": ["story"],
+						"values": { "story-status": "doing" },
+						"parentId": "n21"
+					},
+					"n52": {
+						"id": "n52",
+						"name": "Node 52",
+						"description": "",
+						"typeIds": ["story"],
+						"values": {},
+						"parentId": "n17"
+					},
+					"n53": {
+						"id": "n53",
+						"name": "Node 53",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "planned" },
+						"parentId": "n23"
+					},
+					"n54": {
+						"id": "n54",
+						"name": "Node 54",
+						"description": "",
+						"typeIds": [],
+						"values": {},
+						"parentId": "n49"
+					},
+					"n55": {
+						"id": "n55",
+						"name": "Node 55",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "done" }
+					},
+					"n56": {
+						"id": "n56",
+						"name": "Node 56",
+						"description": "",
+						"typeIds": [],
+						"values": {},
+						"parentId": "n19"
+					},
+					"n57": {
+						"id": "n57",
+						"name": "Node 57",
+						"description": "",
+						"typeIds": ["story"],
+						"values": { "story-status": "to-do" }
+					},
+					"n58": {
+						"id": "n58",
+						"name": "Node 58",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "in-progress",
+							"feature-min-inventory": 3
+						},
+						"parentId": "n22"
+					},
+					"n59": {
+						"id": "n59",
+						"name": "Node 59",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {}
+					},
+					"n60": {
+						"id": "n60",
+						"name": "Node 60",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n10"
+					},
+					"n61": {
+						"id": "n61",
+						"name": "Node 61",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {}
+					},
+					"n62": {
+						"id": "n62",
+						"name": "Node 62",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-prod": "not-deployed",
+							"service-staging": "deployed",
+							"service-version": 4
+						},
+						"parentId": "n26"
+					},
+					"n63": {
+						"id": "n63",
+						"name": "Node 63",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-prod": "not-deployed",
+							"service-staging": "deployed",
+							"service-version": 1
+						},
+						"parentId": "n26"
+					},
+					"n64": {
+						"id": "n64",
+						"name": "Node 64",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "done",
+							"service-prod": "not-deployed",
+							"service-staging": "deployed",
+							"service-version": 3
+						}
+					},
+					"n65": {
+						"id": "n65",
+						"name": "Node 65",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "in-progress",
+							"feature-min-inventory": 1
+						},
+						"parentId": "n14"
+					},
+					"n66": {
+						"id": "n66",
+						"name": "Node 66",
+						"description": "",
+						"typeIds": ["app"],
+						"values": { "app-status": "planned" },
+						"parentId": "n18"
+					},
+					"n67": {
+						"id": "n67",
+						"name": "Node 67",
+						"description": "",
+						"typeIds": ["endpoint"],
+						"values": {},
+						"parentId": "n38"
+					},
+					"n68": {
+						"id": "n68",
+						"name": "Node 68",
+						"description": "",
+						"typeIds": ["feature"],
+						"values": {
+							"feature-status": "done",
+							"feature-min-inventory": 1
+						},
+						"parentId": "n27"
+					},
+					"n69": {
+						"id": "n69",
+						"name": "Node 69",
+						"description": "",
+						"typeIds": ["service"],
+						"values": {
+							"service-status": "in-progress",
+							"service-prod": "deployed",
+							"service-staging": "not-deployed",
+							"service-version": 1
+						},
+						"parentId": "n56"
+					}
+				},
+				"links": {
+					"l0": {
+						"id": "l0",
+						"from": "n30",
+						"to": "n63",
+						"needs": "need 0",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						]
+					},
+					"l1": {
+						"id": "l1",
+						"from": "n59",
+						"to": "n57",
+						"needs": ""
+					},
+					"l2": {
+						"id": "l2",
+						"from": "n56",
+						"to": "n53",
+						"needs": ""
+					},
+					"l3": {
+						"id": "l3",
+						"from": "n60",
+						"to": "n26",
+						"needs": "need 3"
+					},
+					"l4": {
+						"id": "l4",
+						"from": "n22",
+						"to": "n52",
+						"needs": ""
+					},
+					"l5": {
+						"id": "l5",
+						"from": "n54",
+						"to": "n38",
+						"needs": ""
+					},
+					"l6": {
+						"id": "l6",
+						"from": "n60",
+						"to": "n61",
+						"needs": "need 6"
+					},
+					"l7": {
+						"id": "l7",
+						"from": "n24",
+						"to": "n34",
+						"needs": "",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						]
+					},
+					"l8": {
+						"id": "l8",
+						"from": "n50",
+						"to": "n8",
+						"needs": ""
+					},
+					"l9": {
+						"id": "l9",
+						"from": "n51",
+						"to": "n9",
+						"needs": "need 9"
+					},
+					"l10": {
+						"id": "l10",
+						"from": "n33",
+						"to": "n51",
+						"needs": ""
+					},
+					"l11": {
+						"id": "l11",
+						"from": "n41",
+						"to": "n23",
+						"needs": ""
+					},
+					"l12": {
+						"id": "l12",
+						"from": "n6",
+						"to": "n42",
+						"needs": "need 12",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						]
+					},
+					"l13": {
+						"id": "l13",
+						"from": "n62",
+						"to": "n60",
+						"needs": ""
+					},
+					"l14": {
+						"id": "l14",
+						"from": "n59",
+						"to": "n69",
+						"needs": "",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						]
+					},
+					"l15": {
+						"id": "l15",
+						"from": "n16",
+						"to": "n12",
+						"needs": "need 15"
+					},
+					"l16": {
+						"id": "l16",
+						"from": "n14",
+						"to": "n48",
+						"needs": ""
+					},
+					"l17": {
+						"id": "l17",
+						"from": "n26",
+						"to": "n22",
+						"needs": ""
+					},
+					"l18": {
+						"id": "l18",
+						"from": "n61",
+						"to": "n38",
+						"needs": "need 18"
+					},
+					"l19": {
+						"id": "l19",
+						"from": "n40",
+						"to": "n45",
+						"needs": ""
+					},
+					"l20": {
+						"id": "l20",
+						"from": "n31",
+						"to": "n14",
+						"needs": ""
+					},
+					"l21": {
+						"id": "l21",
+						"from": "n16",
+						"to": "n11",
+						"needs": "need 21"
+					},
+					"l22": {
+						"id": "l22",
+						"from": "n65",
+						"to": "n43",
+						"needs": ""
+					},
+					"l23": {
+						"id": "l23",
+						"from": "n18",
+						"to": "n47",
+						"needs": "",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						]
+					},
+					"l24": {
+						"id": "l24",
+						"from": "n45",
+						"to": "n28",
+						"needs": "need 24"
+					},
+					"l25": {
+						"id": "l25",
+						"from": "n45",
+						"to": "n4",
+						"needs": ""
+					},
+					"l26": {
+						"id": "l26",
+						"from": "n65",
+						"to": "n31",
+						"needs": ""
+					},
+					"l27": {
+						"id": "l27",
+						"from": "n38",
+						"to": "n33",
+						"needs": "need 27"
+					},
+					"l28": {
+						"id": "l28",
+						"from": "n5",
+						"to": "n23",
+						"needs": ""
+					},
+					"l29": {
+						"id": "l29",
+						"from": "n42",
+						"to": "n14",
+						"needs": ""
+					},
+					"l30": {
+						"id": "l30",
+						"from": "n62",
+						"to": "n7",
+						"needs": "need 30"
+					},
+					"l31": {
+						"id": "l31",
+						"from": "n22",
+						"to": "n61",
+						"needs": ""
+					},
+					"l32": {
+						"id": "l32",
+						"from": "n66",
+						"to": "n13",
+						"needs": ""
+					},
+					"l33": {
+						"id": "l33",
+						"from": "n59",
+						"to": "n12",
+						"needs": "need 33"
+					},
+					"l34": {
+						"id": "l34",
+						"from": "n52",
+						"to": "n5",
+						"needs": ""
+					},
+					"l35": {
+						"id": "l35",
+						"from": "n24",
+						"to": "n8",
+						"needs": ""
+					},
+					"l36": {
+						"id": "l36",
+						"from": "n8",
+						"to": "n27",
+						"needs": "need 36",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						]
+					},
+					"l37": {
+						"id": "l37",
+						"from": "n18",
+						"to": "n19",
+						"needs": ""
+					},
+					"l38": {
+						"id": "l38",
+						"from": "n59",
+						"to": "n14",
+						"needs": ""
+					},
+					"l39": {
+						"id": "l39",
+						"from": "n20",
+						"to": "n55",
+						"needs": "need 39"
+					},
+					"l40": {
+						"id": "l40",
+						"from": "n7",
+						"to": "n61",
+						"needs": ""
+					},
+					"l41": {
+						"id": "l41",
+						"from": "n29",
+						"to": "n43",
+						"needs": ""
+					},
+					"l42": {
+						"id": "l42",
+						"from": "n42",
+						"to": "n58",
+						"needs": "need 42"
+					},
+					"l43": {
+						"id": "l43",
+						"from": "n25",
+						"to": "n60",
+						"needs": ""
+					},
+					"l44": {
+						"id": "l44",
+						"from": "n47",
+						"to": "n48",
+						"needs": ""
+					},
+					"l45": {
+						"id": "l45",
+						"from": "n53",
+						"to": "n24",
+						"needs": "need 45"
+					},
+					"l46": {
+						"id": "l46",
+						"from": "n28",
+						"to": "n5",
+						"needs": ""
+					},
+					"l47": {
+						"id": "l47",
+						"from": "n49",
+						"to": "n30",
+						"needs": ""
+					},
+					"l48": {
+						"id": "l48",
+						"from": "n42",
+						"to": "n59",
+						"needs": "need 48"
+					},
+					"l49": {
+						"id": "l49",
+						"from": "n1",
+						"to": "n57",
+						"needs": ""
+					},
+					"l50": {
+						"id": "l50",
+						"from": "n1",
+						"to": "n26",
+						"needs": ""
+					},
+					"l51": {
+						"id": "l51",
+						"from": "n7",
+						"to": "n40",
+						"needs": "need 51"
+					},
+					"l52": {
+						"id": "l52",
+						"from": "n47",
+						"to": "n64",
+						"needs": "",
+						"rules": [
+							{
+								"id": "rule-prod",
+								"then": "met",
+								"when": {
+									"kind": "group",
+									"id": "rule-prod-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-prod-1",
+											"propertyId": "service-prod",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										}
+									]
+								}
+							},
+							{
+								"id": "rule-staging",
+								"then": "warning",
+								"when": {
+									"kind": "group",
+									"id": "rule-staging-when",
+									"match": "all",
+									"items": [
+										{
+											"kind": "clause",
+											"id": "rule-staging-1",
+											"propertyId": "service-staging",
+											"op": "eq",
+											"operand": {
+												"from": "value",
+												"value": "deployed"
+											}
+										},
+										{
+											"kind": "clause",
+											"id": "rule-staging-2",
+											"propertyId": "service-version",
+											"op": "gte",
+											"operand": {
+												"from": "dependent",
+												"propertyId": "feature-min-inventory"
+											}
+										}
+									]
+								}
+							}
+						]
+					},
+					"l53": {
+						"id": "l53",
+						"from": "n20",
+						"to": "n28",
+						"needs": ""
+					},
+					"l54": {
+						"id": "l54",
+						"from": "n40",
+						"to": "n51",
+						"needs": "need 54"
+					},
+					"l55": {
+						"id": "l55",
+						"from": "n23",
+						"to": "n13",
+						"needs": ""
+					},
+					"l56": {
+						"id": "l56",
+						"from": "n10",
+						"to": "n2",
+						"needs": ""
+					},
+					"l57": {
+						"id": "l57",
+						"from": "n54",
+						"to": "n39",
+						"needs": "need 57"
+					},
+					"l58": {
+						"id": "l58",
+						"from": "n35",
+						"to": "n41",
+						"needs": ""
+					},
+					"l59": {
+						"id": "l59",
+						"from": "n38",
+						"to": "n69",
+						"needs": ""
+					},
+					"l60": {
+						"id": "l60",
+						"from": "n55",
+						"to": "n62",
+						"needs": "need 60"
+					},
+					"l61": {
+						"id": "l61",
+						"from": "n48",
+						"to": "n22",
+						"needs": ""
+					},
+					"l62": {
+						"id": "l62",
+						"from": "n59",
+						"to": "n53",
+						"needs": ""
+					},
+					"l63": {
+						"id": "l63",
+						"from": "n60",
+						"to": "n24",
+						"needs": "need 63"
+					},
+					"l64": {
+						"id": "l64",
+						"from": "n67",
+						"to": "n7",
+						"needs": ""
+					},
+					"l65": {
+						"id": "l65",
+						"from": "n37",
+						"to": "n41",
+						"needs": ""
+					},
+					"l66": {
+						"id": "l66",
+						"from": "n0",
+						"to": "n38",
+						"needs": "need 66"
+					},
+					"l67": {
+						"id": "l67",
+						"from": "n14",
+						"to": "n40",
+						"needs": ""
+					},
+					"l68": {
+						"id": "l68",
+						"from": "n66",
+						"to": "n45",
+						"needs": ""
+					},
+					"l69": {
+						"id": "l69",
+						"from": "n24",
+						"to": "n15",
+						"needs": "need 69"
+					},
+					"l70": {
+						"id": "l70",
+						"from": "n69",
+						"to": "n48",
+						"needs": ""
+					},
+					"l71": {
+						"id": "l71",
+						"from": "n21",
+						"to": "n31",
+						"needs": ""
+					},
+					"l72": {
+						"id": "l72",
+						"from": "n13",
+						"to": "n14",
+						"needs": "need 72"
+					},
+					"l73": {
+						"id": "l73",
+						"from": "n41",
+						"to": "n49",
+						"needs": ""
+					},
+					"l74": {
+						"id": "l74",
+						"from": "n13",
+						"to": "n0",
+						"needs": ""
+					},
+					"l75": {
+						"id": "l75",
+						"from": "n56",
+						"to": "n8",
+						"needs": "need 75"
+					},
+					"l76": {
+						"id": "l76",
+						"from": "n16",
+						"to": "n1",
+						"needs": ""
+					},
+					"l77": {
+						"id": "l77",
+						"from": "n0",
+						"to": "n50",
+						"needs": ""
+					},
+					"l78": {
+						"id": "l78",
+						"from": "n46",
+						"to": "n35",
+						"needs": "need 78"
+					},
+					"l80": {
+						"id": "l80",
+						"from": "n52",
+						"to": "n23",
+						"needs": ""
+					},
+					"l81": {
+						"id": "l81",
+						"from": "n23",
+						"to": "n46",
+						"needs": "need 81"
+					},
+					"l82": {
+						"id": "l82",
+						"from": "n20",
+						"to": "n17",
+						"needs": ""
+					},
+					"l83": {
+						"id": "l83",
+						"from": "n55",
+						"to": "n23",
+						"needs": ""
+					},
+					"l84": {
+						"id": "l84",
+						"from": "n54",
+						"to": "n22",
+						"needs": "need 84"
+					},
+					"l85": {
+						"id": "l85",
+						"from": "n1",
+						"to": "n29",
+						"needs": ""
+					},
+					"l86": {
+						"id": "l86",
+						"from": "n21",
+						"to": "n16",
+						"needs": ""
+					},
+					"l87": {
+						"id": "l87",
+						"from": "n58",
+						"to": "n43",
+						"needs": "need 87"
+					},
+					"l88": {
+						"id": "l88",
+						"from": "n53",
+						"to": "n19",
+						"needs": ""
+					},
+					"l89": {
+						"id": "l89",
+						"from": "n50",
+						"to": "n67",
+						"needs": ""
+					}
+				},
+				"types": {
+					"app": {
+						"id": "app",
+						"name": "App",
+						"statusPropertyId": "app-status",
+						"properties": [
+							{
+								"id": "app-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "planned",
+										"label": "Planned",
+										"meaning": "notDone"
+									},
+									{
+										"id": "in-progress",
+										"label": "In progress",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							},
+							{
+								"id": "app-release",
+								"name": "Release",
+								"kind": "text",
+								"required": false,
+								"alwaysShow": true
+							}
+						]
+					},
+					"feature": {
+						"id": "feature",
+						"name": "Feature",
+						"statusPropertyId": "feature-status",
+						"properties": [
+							{
+								"id": "feature-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "planned",
+										"label": "Planned",
+										"meaning": "notDone"
+									},
+									{
+										"id": "in-progress",
+										"label": "In progress",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							},
+							{
+								"id": "feature-target",
+								"name": "Target",
+								"kind": "date",
+								"required": false,
+								"alwaysShow": true
+							},
+							{
+								"id": "feature-min-inventory",
+								"name": "Min inventory API",
+								"kind": "number",
+								"required": false,
+								"alwaysShow": false
+							}
+						]
+					},
+					"story": {
+						"id": "story",
+						"name": "Story",
+						"statusPropertyId": "story-status",
+						"properties": [
+							{
+								"id": "story-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "to-do",
+										"label": "To do",
+										"meaning": "notDone"
+									},
+									{
+										"id": "doing",
+										"label": "Doing",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							}
+						]
+					},
+					"service": {
+						"id": "service",
+						"name": "Service",
+						"statusPropertyId": "service-status",
+						"properties": [
+							{
+								"id": "service-status",
+								"name": "Status",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "in-progress",
+										"label": "In progress",
+										"meaning": "notDone"
+									},
+									{
+										"id": "in-review",
+										"label": "In review",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Done",
+										"meaning": "done"
+									}
+								]
+							},
+							{
+								"id": "service-owner",
+								"name": "Owner",
+								"kind": "text",
+								"required": false,
+								"alwaysShow": false
+							},
+							{
+								"id": "service-staging",
+								"name": "Staging",
+								"kind": "enum",
+								"required": false,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "not-deployed",
+										"label": "Not deployed"
+									},
+									{ "id": "deployed", "label": "Deployed" }
+								]
+							},
+							{
+								"id": "service-prod",
+								"name": "Prod",
+								"kind": "enum",
+								"required": false,
+								"alwaysShow": true,
+								"options": [
+									{
+										"id": "not-deployed",
+										"label": "Not deployed"
+									},
+									{ "id": "deployed", "label": "Deployed" }
+								]
+							},
+							{
+								"id": "service-version",
+								"name": "API version",
+								"kind": "number",
+								"required": false,
+								"alwaysShow": false
+							},
+							{
+								"id": "service-sla",
+								"name": "SLA (%)",
+								"kind": "number",
+								"required": false,
+								"alwaysShow": false,
+								"min": 0,
+								"max": 100
+							},
+							{
+								"id": "service-docs",
+								"name": "Docs",
+								"kind": "url",
+								"required": false,
+								"alwaysShow": false
+							}
+						]
+					},
+					"endpoint": {
+						"id": "endpoint",
+						"name": "Endpoint",
+						"properties": [
+							{
+								"id": "endpoint-method",
+								"name": "Method",
+								"kind": "enum",
+								"required": true,
+								"alwaysShow": true,
+								"options": [
+									{ "id": "get", "label": "GET" },
+									{ "id": "post", "label": "POST" },
+									{ "id": "put", "label": "PUT" },
+									{ "id": "patch", "label": "PATCH" },
+									{ "id": "delete", "label": "DELETE" }
+								]
+							},
+							{
+								"id": "endpoint-path",
+								"name": "Path",
+								"kind": "text",
+								"required": true,
+								"alwaysShow": true
+							}
+						]
+					}
+				}
+			}
+		},
+		"links": {
+			"l0": "unknown",
+			"l1": "blocked",
+			"l2": "blocked",
+			"l3": "blocked",
+			"l4": "blocked",
+			"l5": "unknown",
+			"l6": "unknown",
+			"l7": "blocked",
+			"l8": "unknown",
+			"l9": "blocked",
+			"l10": "blocked",
+			"l11": "blocked",
+			"l12": "blocked",
+			"l13": "unknown",
+			"l14": "met",
+			"l15": "blocked",
+			"l16": "blocked",
+			"l17": "blocked",
+			"l18": "blocked",
+			"l19": "blocked",
+			"l20": "blocked",
+			"l21": "blocked",
+			"l22": "unknown",
+			"l23": "met",
+			"l24": "blocked",
+			"l25": "blocked",
+			"l26": "unknown",
+			"l27": "unknown",
+			"l28": "blocked",
+			"l29": "blocked",
+			"l30": "met",
+			"l31": "blocked",
+			"l32": "blocked",
+			"l33": "blocked",
+			"l34": "blocked",
+			"l35": "unknown",
+			"l36": "met",
+			"l37": "blocked",
+			"l38": "blocked",
+			"l39": "met",
+			"l40": "blocked",
+			"l41": "unknown",
+			"l42": "blocked",
+			"l43": "unknown",
+			"l44": "unknown",
+			"l45": "met",
+			"l46": "blocked",
+			"l47": "unknown",
+			"l48": "unknown",
+			"l49": "blocked",
+			"l50": "blocked",
+			"l51": "blocked",
+			"l52": "met",
+			"l53": "unknown",
+			"l54": "blocked",
+			"l55": "blocked",
+			"l56": "blocked",
+			"l57": "unknown",
+			"l58": "blocked",
+			"l59": "blocked",
+			"l60": "unknown",
+			"l61": "blocked",
+			"l62": "blocked",
+			"l63": "met",
+			"l64": "blocked",
+			"l65": "unknown",
+			"l66": "blocked",
+			"l67": "blocked",
+			"l68": "met",
+			"l69": "blocked",
+			"l70": "blocked",
+			"l71": "unknown",
+			"l72": "blocked",
+			"l73": "blocked",
+			"l74": "blocked",
+			"l75": "unknown",
+			"l76": "met",
+			"l77": "blocked",
+			"l78": "blocked",
+			"l80": "blocked",
+			"l81": "blocked",
+			"l82": "unknown",
+			"l83": "blocked",
+			"l84": "blocked",
+			"l85": "blocked",
+			"l86": "blocked",
+			"l87": "unknown",
+			"l88": "blocked",
+			"l89": "blocked"
+		},
+		"blocked": [
+			"n0",
+			"n1",
+			"n10",
+			"n13",
+			"n14",
+			"n16",
+			"n18",
+			"n21",
+			"n22",
+			"n23",
+			"n24",
+			"n26",
+			"n28",
+			"n31",
+			"n33",
+			"n35",
+			"n38",
+			"n40",
+			"n41",
+			"n42",
+			"n45",
+			"n46",
+			"n48",
+			"n5",
+			"n50",
+			"n51",
+			"n52",
+			"n53",
+			"n54",
+			"n55",
+			"n56",
+			"n59",
+			"n6",
+			"n60",
+			"n61",
+			"n66",
+			"n67",
+			"n69",
+			"n7"
+		],
+		"progress": {
+			"n0": "warning",
+			"n9": "warning",
+			"n12": "blocked",
+			"n32": "blocked",
+			"n38": "unknown",
+			"n67": "unknown",
+			"n1": "met",
+			"n7": "met",
+			"n33": "unknown",
+			"n2": "blocked",
+			"n8": "unknown",
+			"n11": "warning",
+			"n14": "blocked",
+			"n19": "blocked",
+			"n56": "blocked",
+			"n69": "blocked",
+			"n65": "warning",
+			"n18": "blocked",
+			"n66": "blocked",
+			"n3": "met",
+			"n25": "unknown",
+			"n41": "unknown",
+			"n4": "blocked",
+			"n10": "blocked",
+			"n60": "unknown",
+			"n15": "blocked",
+			"n17": "unknown",
+			"n52": "unknown",
+			"n22": "warning",
+			"n24": "met",
+			"n58": "warning",
+			"n27": "blocked",
+			"n34": "blocked",
+			"n45": "met",
+			"n49": "blocked",
+			"n54": "unknown",
+			"n68": "met",
+			"n37": "met",
+			"n46": "unknown",
+			"n16": "warning",
+			"n31": "unknown",
+			"n5": "warning",
+			"n42": "warning",
+			"n43": "unknown",
+			"n48": "unknown",
+			"n6": "warning",
+			"n13": "warning",
+			"n21": "warning",
+			"n51": "warning",
+			"n20": "unknown",
+			"n23": "warning",
+			"n53": "blocked",
+			"n26": "blocked",
+			"n28": "unknown",
+			"n36": "unknown",
+			"n62": "unknown",
+			"n63": "unknown",
+			"n29": "blocked",
+			"n30": "unknown",
+			"n35": "warning",
+			"n39": "unknown",
+			"n40": "warning",
+			"n44": "unknown",
+			"n47": "blocked",
+			"n50": "unknown",
+			"n55": "met",
+			"n57": "blocked",
+			"n59": "unknown",
+			"n61": "unknown",
+			"n64": "met"
+		},
+		"ready": {
+			"n59": { "met": 1, "total": 5 },
+			"n56": { "met": 0, "total": 1 },
+			"n60": { "met": 1, "total": 2 },
+			"n51": { "met": 0, "total": 1 },
+			"n33": { "met": 0, "total": 1 },
+			"n41": { "met": 0, "total": 2 },
+			"n6": { "met": 0, "total": 1 },
+			"n16": { "met": 1, "total": 3 },
+			"n14": { "met": 0, "total": 2 },
+			"n26": { "met": 0, "total": 1 },
+			"n40": { "met": 0, "total": 2 },
+			"n18": { "met": 1, "total": 2 },
+			"n5": { "met": 0, "total": 1 },
+			"n42": { "met": 0, "total": 2 },
+			"n62": { "met": 1, "total": 1 },
+			"n66": { "met": 1, "total": 2 },
+			"n52": { "met": 0, "total": 2 },
+			"n20": { "met": 1, "total": 1 },
+			"n53": { "met": 1, "total": 2 },
+			"n47": { "met": 1, "total": 1 },
+			"n38": { "met": 0, "total": 1 },
+			"n48": { "met": 0, "total": 1 },
+			"n67": { "met": 0, "total": 1 },
+			"n13": { "met": 0, "total": 2 },
+			"n46": { "met": 0, "total": 1 },
+			"n54": { "met": 0, "total": 1 },
+			"n21": { "met": 0, "total": 1 }
+		},
+		"inside": {
+			"n2": 5,
+			"n11": 3,
+			"n14": 2,
+			"n19": 2,
+			"n4": 10,
+			"n10": 1,
+			"n15": 6,
+			"n22": 1,
+			"n6": 3,
+			"n13": 2,
+			"n21": 1,
+			"n1": 2,
+			"n7": 1,
+			"n3": 1,
+			"n27": 2,
+			"n34": 2,
+			"n5": 2,
+			"n18": 1,
+			"n17": 1,
+			"n26": 1,
+			"n0": 2,
+			"n9": 2,
+			"n12": 2,
+			"n32": 2,
+			"n43": 1,
+			"n38": 1,
+			"n56": 1,
+			"n37": 1,
+			"n49": 1,
+			"n23": 1
+		}
+	},
+	"awkward": {
+		"file": {
+			"format": "dependency-tracker",
+			"version": 2,
+			"workspace": {
+				"name": "Overlong name of a node that somebody pasted from a ticket title without shortening it (averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2)",
+				"types": [
+					{
+						"id": "long",
+						"name": "Externally hosted third-party integration",
+						"statusPropertyId": "long-status",
+						"properties": [
+							{
+								"id": "long-status",
+								"name": "Current state of the delivery",
+								"kind": "enum",
+								"options": [
+									{
+										"id": "wait",
+										"label": "Waiting for the supplier to answer",
+										"meaning": "notDone"
+									},
+									{
+										"id": "half",
+										"label": "Half",
+										"meaning": "partial"
+									},
+									{
+										"id": "done",
+										"label": "Accepted and signed off by legal",
+										"meaning": "done"
+									}
+								]
+							},
+							{
+								"id": "long-text",
+								"name": "Responsible organisation or person",
+								"kind": "text",
+								"alwaysShow": true
+							},
+							{
+								"id": "long-url",
+								"name": "Link",
+								"kind": "url",
+								"alwaysShow": true
+							},
+							{
+								"id": "long-max",
+								"name": "Score",
+								"kind": "number",
+								"max": 5
+							}
+						]
+					},
+					{
+						"id": "second",
+						"name": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+						"properties": [
+							{
+								"id": "second-note",
+								"name": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+								"kind": "longText"
+							}
+						]
+					}
+				],
+				"nodes": [
+					{
+						"id": "a",
+						"name": "Overlong name of a node that somebody pasted from a ticket title without shortening it",
+						"description": "Overlong name of a node that somebody pasted from a ticket title without shortening it",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{
+						"id": "b",
+						"name": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+						"description": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{
+						"id": "bare",
+						"name": "Overlong name of a node that somebody pasted from a ticket title without shortening it"
+					},
+					{ "id": "bare-short", "name": "X" },
+					{ "id": "nameless", "name": "" },
+					{
+						"id": "deep-1",
+						"name": "Overlong name of a node that somebody pasted from a ticket title without shortening it 1",
+						"parentId": "a",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{
+						"id": "deep-1-x",
+						"name": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+						"parentId": "a",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{ "id": "deep-1-y", "name": "Y", "parentId": "a" },
+					{
+						"id": "deep-2",
+						"name": "Overlong name of a node that somebody pasted from a ticket title without shortening it 2",
+						"parentId": "deep-1",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{
+						"id": "deep-2-x",
+						"name": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+						"parentId": "deep-1",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{ "id": "deep-2-y", "name": "Y", "parentId": "deep-1" },
+					{
+						"id": "deep-3",
+						"name": "Overlong name of a node that somebody pasted from a ticket title without shortening it 3",
+						"parentId": "deep-2",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{
+						"id": "deep-3-x",
+						"name": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+						"parentId": "deep-2",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{ "id": "deep-3-y", "name": "Y", "parentId": "deep-2" },
+					{
+						"id": "deep-4",
+						"name": "Overlong name of a node that somebody pasted from a ticket title without shortening it 4",
+						"parentId": "deep-3",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{
+						"id": "deep-4-x",
+						"name": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+						"parentId": "deep-3",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					},
+					{ "id": "deep-4-y", "name": "Y", "parentId": "deep-3" },
+					{
+						"id": "leaf",
+						"name": "Leaf",
+						"parentId": "deep-4",
+						"typeIds": ["long", "second"],
+						"values": {
+							"long-status": "wait",
+							"long-text": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-url": "https://example.com/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2/averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2",
+							"long-max": 99,
+							"second-note": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+						}
+					}
+				],
+				"links": [
+					{
+						"id": "a--b",
+						"from": "a",
+						"to": "b",
+						"needs": "Overlong name of a node that somebody pasted from a ticket title without shortening it"
+					},
+					{
+						"id": "leaf--b",
+						"from": "leaf",
+						"to": "b",
+						"needs": "averylongidentifierwithoutanyspaces_that_cannot_wrap_anywhere_at_all_v2"
+					},
+					{ "id": "bare--a", "from": "bare", "to": "a", "needs": "" },
+					{
+						"id": "bare--b",
+						"from": "bare",
+						"to": "b",
+						"needs": "short"
+					},
+					{
+						"id": "deep-1-x--bare-short",
+						"from": "deep-1-x",
+						"to": "bare-short",
+						"needs": "Overlong name of a node that somebody pasted from a ticket title without shortening it"
+					}
+				]
+			}
+		},
+		"links": {
+			"a--b": "blocked",
+			"leaf--b": "blocked",
+			"bare--a": "blocked",
+			"bare--b": "blocked",
+			"deep-1-x--bare-short": "unknown"
+		},
+		"blocked": ["a", "bare", "leaf"],
+		"progress": {
+			"a": "blocked",
+			"deep-1": "blocked",
+			"deep-2": "blocked",
+			"deep-3": "blocked",
+			"deep-4": "blocked",
+			"leaf": "blocked",
+			"deep-4-x": "blocked",
+			"deep-4-y": "unknown",
+			"deep-3-x": "blocked",
+			"deep-3-y": "unknown",
+			"deep-2-x": "blocked",
+			"deep-2-y": "unknown",
+			"deep-1-x": "blocked",
+			"deep-1-y": "unknown",
+			"b": "blocked",
+			"bare": "unknown",
+			"bare-short": "unknown",
+			"nameless": "unknown"
+		},
+		"ready": {
+			"a": { "met": 0, "total": 1 },
+			"leaf": { "met": 0, "total": 1 },
+			"bare": { "met": 0, "total": 2 }
+		},
+		"inside": { "a": 1, "deep-1": 1, "deep-2": 1, "deep-3": 1, "deep-4": 1 }
+	}
+}

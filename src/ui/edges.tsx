@@ -1,57 +1,44 @@
-import {
-	BaseEdge,
-	EdgeLabelRenderer,
-	getBezierPath,
-	type EdgeProps,
-} from "@xyflow/react";
-import { isRough, type VisibleEdge } from "../model/graph";
-import { worst } from "../model/status";
-import type { LinkState, Workspace } from "../model/types";
-import { select, useDerived } from "../state/store";
+import { BaseEdge, EdgeLabelRenderer, type EdgeProps } from "@xyflow/react";
+import type { Placed } from "../map/layout";
+import type { Line } from "../map/shown";
+import { LINE_COLORS, wording } from "../model/relationships";
+import type { Workspace } from "../model/types";
+import { select } from "../state/store";
 import { STATE_LABEL, stateClass } from "./format";
-import { Icon, STATE_ICON } from "./icons";
-import { pointAt } from "./labels";
-import { SANS, textWidth } from "./nodes";
 
-export interface LinkEdgeData extends Record<string, unknown> {
-	edge: VisibleEdge;
-	/** On the selected link path. */
-	highlighted: boolean;
-	/** Drawn on top: highlighted, or a link of the node in focus. */
-	raised: boolean;
-	dimmed: boolean;
-	/** How far along the link its label sits, from 0 to 1. */
-	labelAt: number;
+export interface LineData extends Record<string, unknown> {
+	line: Line;
+	path: string;
+	/** Where the count goes, when there is room for it. */
+	label?: Placed;
+	/** Of the node or link in focus: drawn on top. */
+	hot: boolean;
+	dim: boolean;
+	color: string;
+	dotted: boolean;
+	text: string;
 }
 
-/** About how wide a link's label is, matching .edge-label's CSS. */
-export function labelWidth(ws: Workspace, edge: VisibleEdge): number {
-	const [first] = edge.linkIds;
-	const text =
-		edge.linkIds.length === 1
-			? ((first && ws.links[first]?.needs) ?? "")
-			: `${edge.linkIds.length} links`;
-	// Padding and icon, then the count or the "refine" mark.
-	return Math.min(168, 34 + textWidth(text, `400 12px ${SANS}`) + 60);
-}
+const KINDS = ["met", "warn", "block", "unk", ...LINE_COLORS];
 
-/** Arrowheads, one per state, referenced by the edges as url(#arrow-…). */
+/** Arrowheads, one per colour, referenced by the lines as url(#arrow-…). */
 export function EdgeMarkers() {
 	return (
 		<svg class="markers" aria-hidden="true" width="0" height="0">
 			<defs>
-				{["met", "warn", "block", "unk", "sel"].map((k) => (
+				{KINDS.map((k) => (
 					<marker
 						key={k}
 						id={`arrow-${k}`}
 						viewBox="0 0 10 10"
 						refX="9"
 						refY="5"
-						markerWidth="7"
-						markerHeight="7"
+						markerWidth="9"
+						markerHeight="9"
+						markerUnits="userSpaceOnUse"
 						orient="auto-start-reverse"
 					>
-						<path class={`m-${k}`} d="M0 0L10 5L0 10z" />
+						<path class={`line-${k}`} d="M0 0L10 5L0 10z" />
 					</marker>
 				))}
 			</defs>
@@ -59,59 +46,73 @@ export function EdgeMarkers() {
 	);
 }
 
-export function LinkEdge(props: EdgeProps) {
-	const { ws, idx, ev } = useDerived();
-	const data = props.data as LinkEdgeData | undefined;
-	if (!data) return null;
-	const { edge, highlighted, raised, dimmed, labelAt } = data;
-	const [path] = getBezierPath(props);
-	const { x: labelX, y: labelY } = pointAt(path, labelAt);
-	const state: LinkState = worst(
-		edge.linkIds.map((id) => ev.links.get(id) ?? "unknown"),
+/** The state colours a line that can block; the relationship colours the others. */
+export function lineLook(
+	ws: Workspace,
+	line: Line,
+): Pick<LineData, "color" | "dotted"> {
+	const looks = line.links.map(
+		(l) => ws.relationships[l.relationshipId]!.line,
 	);
-	const cls = stateClass(state);
-	const links = edge.linkIds
-		.map((id) => ws.links[id])
-		.filter((l) => l !== undefined);
-	const first = links[0];
-	const rough =
-		!edge.rolledUp && first && !first.roughAccepted && isRough(idx, first);
-	const label = links.length === 1 ? first?.needs : `${links.length} links`;
-	const from = ws.nodes[edge.from]?.name ?? "";
-	const to = ws.nodes[edge.to]?.name ?? "";
-	const onClick = () => select({ kind: "links", linkIds: edge.linkIds });
+	return {
+		color: line.state ? stateClass(line.state) : looks[0]!.color,
+		dotted: looks.every((l) => l.style === "dotted"),
+	};
+}
+
+const MOST = 6;
+
+/** What a line stands for, a link per row. */
+export function lineText(ws: Workspace, line: Line): string {
+	const rows = line.links.slice(0, MOST).map((l) => {
+		const name = (id: string) => ws.nodes[id]?.name || "Untitled";
+		return `${name(l.from)} ${wording(ws.relationships[l.relationshipId])} ${name(l.to)}${l.note ? ` (${l.note})` : ""}`;
+	});
+	if (line.links.length > MOST)
+		rows.push(`and ${line.links.length - MOST} more`);
+	if (line.state) rows.push(STATE_LABEL[line.state]);
+	return rows.join("\n");
+}
+
+export function LineEdge({ id, data }: EdgeProps) {
+	const { line, path, label, hot, dim, color, dotted, text } =
+		data as LineData;
+	const arrow = `url(#arrow-${color})`;
+	const cls = `${hot ? " hot" : ""}${dim ? " dim" : ""}`;
 	return (
 		<>
+			<title>{text}</title>
 			<BaseEdge
-				id={props.id}
+				id={id}
 				path={path}
-				className={`link ${cls}${edge.rolledUp ? " roll" : ""}${highlighted ? " sel" : ""}${dimmed ? " dim" : ""}`}
-				markerEnd={`url(#arrow-${highlighted ? "sel" : cls})`}
-				interactionWidth={16}
+				className={`link line-${color}${line.moved ? " moved" : dotted ? " dotted" : ""}${cls}`}
+				markerEnd={line.there ? arrow : undefined}
+				markerStart={line.back ? arrow : undefined}
+				interactionWidth={14}
 			/>
-			<EdgeLabelRenderer>
-				<button
-					type="button"
-					class={`edge-label nodrag nopan ${cls}${highlighted ? " sel" : ""}${raised ? " raised" : ""}${dimmed ? " dim" : ""}`}
-					style={{
-						transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-					}}
-					aria-label={`${edge.rolledUp ? "Rolled-up link" : "Link"}: ${from} requires ${to}. ${STATE_LABEL[state]}.`}
-					onClick={onClick}
-				>
-					{state !== "unknown" ? (
-						<Icon name={STATE_ICON[state]} />
-					) : (
-						// Nothing to report; the icon only keeps the label from being empty.
-						!label &&
-						!edge.rolledUp &&
-						!rough && <Icon name="link" />
-					)}
-					{label && <span class="edge-text">{label}</span>}
-					{edge.rolledUp && <span class="cnt">×{links.length}</span>}
-					{rough && <span class="rough">≈ refine</span>}
-				</button>
-			</EdgeLabelRenderer>
+			{label && !line.home && line.links.length > 1 && (
+				<EdgeLabelRenderer>
+					<button
+						type="button"
+						// The line itself can be reached with the keyboard.
+						tabIndex={-1}
+						class={`count nodrag nopan line-${color}${cls}`}
+						title={text}
+						aria-label={`${line.links.length} links`}
+						style={{
+							transform: `translate(${label.x}px, ${label.y}px) translate(-50%, -50%)`,
+						}}
+						onClick={() =>
+							select({
+								kind: "links",
+								linkIds: line.links.map((l) => l.id),
+							})
+						}
+					>
+						×{line.links.length}
+					</button>
+				</EdgeLabelRenderer>
+			)}
 		</>
 	);
 }

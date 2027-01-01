@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import {
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "preact/hooks";
 import {
 	SpecError,
 	importSpec,
@@ -8,8 +14,8 @@ import {
 	type ApiSpec,
 	type ImportRow,
 } from "../model/openapi";
-import { ancestors } from "../model/graph";
-import { finishImport, setState, useStore } from "../state/store";
+import { wayTo } from "../model/graph";
+import { derive, finishImport, setState, useStore } from "../state/store";
 import { Icon } from "./icons";
 
 const SHOWN_ROWS = 300;
@@ -61,7 +67,7 @@ export function OpenApiDialog({ targetId }: { targetId?: string }) {
 	const ref = useRef<HTMLDialogElement>(null);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const run = useRef(0);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const d = ref.current;
 		if (d && !d.open) d.showModal();
 	}, []);
@@ -121,7 +127,7 @@ export function OpenApiDialog({ targetId }: { targetId?: string }) {
 	for (const r of result?.rows ?? []) counts[r.status]++;
 	const name = (id: string) => ws.nodes[id]?.name || "Untitled";
 	const where = (id: string) => {
-		const path = ancestors(ws, id).map(name);
+		const path = wayTo(derive(ws).idx, id).map(name);
 		return path.length ? path.join(" › ") : "top level";
 	};
 	const doImport = () => {

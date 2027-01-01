@@ -14,7 +14,7 @@ something other than what it was about.
     bun fmt --check && bun lint && bun check && bun test
     ```
 
-3. **Run every flow in the browser.** This takes about a minute:
+3. **Run every flow in the browser.** This takes about a minute or two:
 
     ```bash
     bun run verify-ui
@@ -50,7 +50,9 @@ that the audit knows:
 - text spills out of its box, or is cut off without an ellipsis
 - a control is covered by something else, or is smaller than 24 × 24 px
 - controls in a row aren't on the same line
-- closed nodes overlap, or a link's label covers a node or another label
+- cards overlap, or a line's count covers a card or another count
+- a card's text doesn't fit in it, or a line doesn't end at a card
+- a button's text is hard to read on its background
 
 It needs Node 22 or later and Playwright with Chromium. Playwright isn't a dependency of the project: Claude Code on the
 web has it, and elsewhere `npm install -g playwright && npx playwright install chromium` with
@@ -67,7 +69,7 @@ a download on the run's page. It is separate from the deployment, which doesn't 
   the full text can be seen somewhere.
 - **Overlap:** nothing important is under the side panel, a message, the zoom controls or a label.
 - **Spacing:** equal things have equal gaps. Nothing is squeezed, stretched or oddly empty.
-- **Links:** lines touch the nodes they join, and arrowheads point at them.
+- **Lines:** they touch the cards they join, arrowheads point at them, and no two lie on top of one another.
 - **States:** hover, focus, selected, disabled, empty, error and loading all look intended. Focus is visible.
 - **Themes:** text and borders are readable in light and dark.
 - **Position:** what was just made, found or revealed is in view.
@@ -78,29 +80,36 @@ a download on the run's page. It is separate from the deployment, which doesn't 
 The names are those in `scripts/verify-ui.mjs`. How each feature should behave is in
 [docs/spec.md](docs/spec.md).
 
-| Flow              | What the user does, and what must happen                                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `first-run`       | Opens the app for the first time, sees the start card and adds a node. It is in view, and its name has focus.                                                                              |
-| `nodes`           | Adds a node and a child, moves the child to another parent, deletes a parent (with a warning about what is inside) and undoes it.                                                          |
-| `graph`           | Opens nodes at several levels, zooms, fits all to the screen, collapses all and undoes that.                                                                                               |
-| `peek`            | Sees all properties of a node by hovering over it (mouse) or with its info button.                                                                                                         |
-| `links`           | Links two nodes in link mode and by dragging from a node's dot, says what is needed, cancels with Esc, and deletes a link.                                                                 |
-| `paths`           | Selects a rolled-up link, sees the path behind it and reveals it: only the nodes needed open, and both ends are in view. Refines a rough link.                                             |
-| `types`           | Makes a type with a property of every kind and a status, makes it a default type, and fills in a node. Invalid values are explained and not saved.                                         |
-| `several-types`   | Gives a node a second type, puts it first so that it gives the status, and removes it.                                                                                                     |
-| `status`          | Changes a status. What requires the node becomes blocked, and the summary counts it. A parent can't be done before its children.                                                           |
-| `rules`           | Reads the rules of a link and which one decides, adds one with a nested group, reorders and deletes.                                                                                       |
-| `undo`            | Undoes and redoes an edit.                                                                                                                                                                 |
-| `search`          | Searches, sees results or that there are none, and goes to a hidden node, which is revealed and in view.                                                                                   |
-| `workspaces`      | Creates, renames, duplicates, deletes and switches workspaces.                                                                                                                             |
-| `persistence`     | Reloads the page. Edits and open nodes are still there.                                                                                                                                    |
-| `blocked-storage` | Uses a browser that refuses storage. A banner says that nothing is saved, and offers an export.                                                                                            |
-| `import-export`   | Exports a workspace and imports it again. Imports a file with problems (they are listed first) and one that isn't JSON. Copies the instructions for AI.                                    |
-| `openapi`         | Pastes a spec that isn't supported and one that is, checks the preview, imports it, and merges a spec from a file into the same node.                                                      |
-| `endpoint`        | Reads an endpoint's spec in the side panel and in the full view, and edits its schemas.                                                                                                    |
-| `chrome`          | Hides and shows the side panel and the toolbar, and opens the list of shortcuts.                                                                                                           |
-| `keyboard`        | Moves between nodes with the arrow keys, selects and opens with Enter, collapses all, clears with Esc, and adds a node with N and types its name at once: no letter of it runs a shortcut. |
-| `awkward-content` | Uses a workspace full of very long names, words that can't wrap, five levels, invalid values and nodes without a name or type, in every kind of screen.                                    |
+| Flow              | What the user does, and what must happen                                                                                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `first-run`       | Opens the app for the first time, sees the start card and adds a node. It is in view, and its name has focus.                                                                                                                    |
+| `nodes`           | Adds a node and one inside it, gives that a second home by searching, and is told why a node can't go inside itself. Deletes a node (the dialog lists what goes and what stays), undoes it, and removes a home.                  |
+| `map`             | Opens and closes nodes, which stay in place, shows a hidden level with its strip, zooms, goes back to the top level and undoes that.                                                                                             |
+| `filters`         | Chooses levels, types, relationships and lines in the menus, searches in one, clears the filters. Hidden ends give dashed lines.                                                                                                 |
+| `views`           | Uses a saved view, saves one, renames, updates and deletes.                                                                                                                                                                      |
+| `show-only`       | Shows only one node and what it is linked to, by key, double-click, side panel and search, adds another, and goes back.                                                                                                          |
+| `peek`            | Sees all properties of a node by hovering over it (mouse) or with its info button.                                                                                                                                               |
+| `links`           | Links two nodes in link mode and by dragging from a node's dot, adds a note, turns the link around, changes its relationship, cancels with Esc, and deletes a link.                                                              |
+| `link-panel`      | Selects a dashed line, sees the link behind it and shows both ends: only the nodes needed open, and both are in view. Refines a rough link. Selects a line that stands for several links.                                        |
+| `levels`          | Adds a level, moves it with buttons, keyboard and dragging, moves types, deletes a level, and sees the map follow.                                                                                                               |
+| `relationships`   | Makes "deploys after" with allowed types, a rule and no circles. It blocks until the rule matches, refuses a circle and says where it can't be used. Deletes it.                                                                 |
+| `types`           | Makes a type with a property of every kind and a status, makes it a default type, and fills in a node. Invalid values are explained and not saved.                                                                               |
+| `several-types`   | Gives a node a second type, puts it first so that it gives the status, and removes it.                                                                                                                                           |
+| `status`          | Changes a status. What depends on the node becomes blocked, and the bar below counts it. A node can't be done before what it contains.                                                                                           |
+| `rules`           | Reads the rules of a link and which one decides, adds one with a nested group, reorders and deletes.                                                                                                                             |
+| `undo`            | Undoes and redoes an edit.                                                                                                                                                                                                       |
+| `search`          | Searches, sees results or that there are none, and goes to a hidden node, which is revealed and in view.                                                                                                                         |
+| `workspaces`      | Creates, renames, duplicates, deletes and switches workspaces.                                                                                                                                                                   |
+| `persistence`     | Reloads the page. Edits and open nodes are still there.                                                                                                                                                                          |
+| `blocked-storage` | Uses a browser that refuses storage. A banner says that nothing is saved, and offers an export.                                                                                                                                  |
+| `import-export`   | Exports a workspace and imports it again. Imports a file with problems (they are listed first) and one that isn't JSON. Copies the instructions for AI.                                                                          |
+| `upgrade`         | Imports a file of version 2, and opens a workspace that was saved by it. Levels are suggested, the same nodes are blocked, and the old copy can be exported and deleted.                                                         |
+| `openapi`         | Pastes a spec that isn't supported and one that is, checks the preview, imports it, and merges a spec from a file into the same node.                                                                                            |
+| `endpoint`        | Reads an endpoint's spec in the side panel and in the full view, and edits its schemas.                                                                                                                                          |
+| `chrome`          | Hides and shows the side panel and the toolbar, and opens the list of shortcuts.                                                                                                                                                 |
+| `keyboard`        | Moves between nodes with the arrow keys, selects and opens with Enter, goes back to the top level, clears with Esc, and adds a node with N and types its name at once: no letter of it runs a shortcut. Opens a line with Enter. |
+| `awkward-content` | Uses a workspace full of very long names, words that can't wrap, 15 levels, invalid values, a circle and nodes without a name or type, in every kind of screen.                                                                  |
+| `crowded`         | Uses 2,000 nodes on 14 levels: opens, chooses levels, shows only one, and is asked before all are drawn. The menus and the Model dialog stay usable.                                                                             |
 
 ### Not covered by the script
 
@@ -110,5 +119,5 @@ Check these by hand when a change can affect them:
 - Dropping a file on the OpenAPI dialog.
 - Safari and Firefox.
 - A screen reader.
-- Speed with about 2,000 nodes.
+- Speed with about 2,000 nodes: `crowded` uses them, but doesn't measure.
 - `prefers-reduced-motion`.

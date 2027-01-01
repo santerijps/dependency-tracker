@@ -1,37 +1,61 @@
-import { newId } from "./edit";
-import type {
-	Clause,
-	EnumOption,
-	Group,
-	Operand,
-	Operator,
-	Rule,
-	RuleOutcome,
-	GraphNode,
-	JsonValue,
-	NodeType,
-	PropertyDef,
-	PropertyKind,
-	RequiresLink,
-	StatusMeaning,
-	Workspace,
+import { newId } from "./id";
+import {
+	builtInRelationships,
+	circleOf,
+	circleWith,
+	fixedParts,
+	LINE_COLORS,
+} from "./relationships";
+import {
+	type EnumOption,
+	type GraphNode,
+	type JsonValue,
+	type Level,
+	type LevelChoice,
+	type LineColor,
+	type Link,
+	NO_LEVEL,
+	type NodeType,
+	type Operand,
+	type Operator,
+	type Progress,
+	type PropertyDef,
+	type PropertyKind,
+	type Relationship,
+	type Rule,
+	type RuleItem,
+	type RuleOutcome,
+	type StatusMeaning,
+	type View,
+	type Workspace,
 } from "./types";
-import { uniquePropertyIds } from "./upgrade";
+import {
+	type OldLink,
+	type OldNode,
+	type OldWorkspace,
+	linksForParents,
+	uniquePropertyIds,
+} from "./upgrade";
 
 export const FILE_FORMAT = "dependency-tracker";
-/** 2: a node has a list of types. Version 1, with one `typeId`, can still be read. */
-export const FILE_VERSION = 2;
+/**
+ * 3: levels, relationships and views. Versions 1 and 2, with a parent on each
+ * node and one kind of link, can still be read.
+ */
+export const FILE_VERSION = 3;
+/** The last version with parents. */
+export const OLD_VERSION = 2;
 
 interface WorkspaceFile {
 	format: typeof FILE_FORMAT;
 	version: number;
-	workspace: Workspace;
+	workspace: Workspace | OldWorkspace;
 }
 
-export function serializeWorkspace(ws: Workspace): string {
+export function serializeWorkspace(ws: Workspace | OldWorkspace): string {
 	const file: WorkspaceFile = {
 		format: FILE_FORMAT,
-		version: FILE_VERSION,
+		version: "relationships" in ws ? FILE_VERSION : OLD_VERSION,
 		workspace: ws,
 	};
 	return `${JSON.stringify(file, null, "\t")}\n`;
@@ -132,6 +156,7 @@ function parseType(t: Obj, i: number): NodeType {
 			? statusPropertyId
 			: undefined,
 		addToNew: t.addToNew === true ? true : undefined,
+		levelId: optStr(t.levelId, `${where} level`),
 	};
 }
 
@@ -143,7 +168,7 @@ function parseTypeIds(n: Obj, where: string): string[] {
 	return typeId ? [typeId] : [];
 }
 
-function parseNode(n: Obj, i: number): GraphNode {
+function parseNode(n: Obj, i: number): GraphNode & { parentId?: string } {
 	const where = `Node ${i + 1}`;
 	const values: GraphNode["values"] = {};
 	if (isObj(n.values))
@@ -174,6 +199,12 @@ const OPERATORS: readonly Operator[] = [
 	"empty",
 	"set",
 ];
+export const PROGRESSES: readonly Progress[] = [
+	"done",
+	"partial",
+	"notDone",
+	"unknown",
+];
 export const OUTCOMES: readonly RuleOutcome[] = ["met", "warning", "blocked"];
 
 function parseOperand(o: unknown): Operand {
@@ -190,7 +221,7 @@ function parseOperand(o: unknown): Operand {
 }
 
 /** Rule trees are rebuilt leniently: unreadable parts are dropped, not fatal. */
-function parseItem(v: unknown, depth: number): Clause | Group | undefined {
+function parseItem(v: unknown, depth: number): RuleItem | undefined {
 	if (!isObj(v) || typeof v.id !== "string") return undefined;
 	if (v.kind === "group") {
 		if (depth > 8) return undefined;
@@ -203,6 +234,14 @@ function parseItem(v: unknown, depth: number): Clause | Group | undefined {
 				.filter((x) => x !== undefined),
 		};
 	}
+	if (v.kind === "progress")
+		return {
+			kind: "progress",
+			id: v.id,
+			is: PROGRESSES.filter(
+				(p) => Array.isArray(v.is) && v.is.includes(p),
+			),
+		};
 	if (v.kind !== "clause" || !OPERATORS.includes(v.op as Operator))
 		return undefined;
 	return {
@@ -232,31 +271,123 @@ function parseRules(v: unknown): Rule[] | undefined {
 	return rules.length ? rules : undefined;
 }
 
-function parseLink(l: Obj, i: number): RequiresLink {
+function parseOutcome(v: unknown): RuleOutcome | undefined {
+	return OUTCOMES.find((o) => o === v);
+}
+
+/** What a link has in every version. */
+function parseLinkEnds(l: Obj, i: number) {
 	const where = `Link ${i + 1}`;
 	return {
 		id: str(l.id, `${where} id`),
 		from: str(l.from, `${where} from`),
 		to: str(l.to, `${where} to`),
-		needs: typeof l.needs === "string" ? l.needs : "",
 		roughAccepted: l.roughAccepted === true ? true : undefined,
 		rules: parseRules(l.rules),
-		fallback: OUTCOMES.includes(l.fallback as RuleOutcome)
-			? (l.fallback as RuleOutcome)
-			: undefined,
+		fallback: parseOutcome(l.fallback),
 	};
 }
 
-/**
- * Reads an exported workspace. References to missing nodes or types are dropped;
- * anything else malformed is an error. The result gets a fresh id.
- */
-export function parseWorkspaceFile(text: string): Workspace {
-	return uniquePropertyIds(readWorkspaceFile(text));
+function words(v: unknown): string {
+	return typeof v === "string" ? v : "";
 }
 
-/** The same with every property id as in the file, even when types share one. */
-export function readWorkspaceFile(text: string): Workspace {
+function idList(v: unknown): string[] | undefined {
+	return Array.isArray(v)
+		? [...new Set(v.filter((x) => typeof x === "string"))]
+		: undefined;
+}
+
+function parseRelationship(r: Obj, i: number): Relationship {
+	const where = `Relationship ${i + 1}`;
+	const id = str(r.id, `${where} id`);
+	const line = isObj(r.line) ? r.line : {};
+	const bothWays = r.bothWays === true ? true : undefined;
+	const may = (v: unknown) => v === true && !bothWays;
+	const fixed = fixedParts(id);
+	const name = str(r.name, `${where} name`);
+	const blocks = fixed?.blocks ?? may(r.blocks);
+	return {
+		id,
+		name,
+		backwards: words(r.backwards),
+		bothWays,
+		blocks,
+		hides: may(r.hides),
+		counts: may(r.counts),
+		noCircles: blocks && r.noCircles === true ? true : undefined,
+		fromTypeIds: idList(r.fromTypeIds),
+		toTypeIds: idList(r.toTypeIds),
+		rules: blocks ? parseRules(r.rules) : undefined,
+		fallback: blocks ? parseOutcome(r.fallback) : undefined,
+		line: {
+			color:
+				LINE_COLORS.find((c) => c === line.color) ??
+				("purple" satisfies LineColor),
+			style: line.style === "dotted" ? "dotted" : "solid",
+		},
+		...fixed,
+	};
+}
+
+function parseLevels(v: unknown): Level[] {
+	if (v === undefined) return [];
+	if (!Array.isArray(v)) throw new FileError("Levels must be a list.");
+	const seen = new Set<string>();
+	return v
+		.filter(isObj)
+		.map((l, i) => ({
+			id: str(l.id, `Level ${i + 1} id`),
+			name: words(l.name),
+		}))
+		.filter(({ id }) => !seen.has(id) && seen.add(id));
+}
+
+function parseViews(
+	v: unknown,
+	ws: Pick<Workspace, "levels" | "types" | "relationships">,
+): View[] {
+	const known = (ids: string[] | undefined, has: (id: string) => boolean) =>
+		(ids ?? []).filter(has);
+	const isLevel = (id: string) =>
+		id === NO_LEVEL || ws.levels.some((l) => l.id === id);
+	const levels = (c: unknown): LevelChoice => {
+		if (isObj(c) && typeof c.downTo === "string" && isLevel(c.downTo))
+			return { downTo: c.downTo };
+		return { only: known(isObj(c) ? idList(c.only) : [], isLevel) };
+	};
+	if (!Array.isArray(v)) return [];
+	return v.filter(isObj).map((x, i) => ({
+		id: str(x.id, `View ${i + 1} id`),
+		name: words(x.name),
+		levels: levels(x.levels),
+		hiddenTypeIds: known(idList(x.hiddenTypeIds), (id) =>
+			Object.hasOwn(ws.types, id),
+		),
+		hiddenRelationshipIds: known(idList(x.hiddenRelationshipIds), (id) =>
+			Object.hasOwn(ws.relationships, id),
+		),
+	}));
+}
+
+/**
+ * Reads an exported workspace of any version. References to what is missing are
+ * dropped; anything else malformed is an error. The result gets a fresh id.
+ */
+export function parseWorkspaceFile(text: string): Workspace {
+	return uniquePropertyIds(readWorkspaceFile(text).ws);
+}
+
+export interface ReadFile {
+	ws: Workspace;
+	/** The file was of an older version, and has been brought up to date. */
+	upgraded: boolean;
+	/** Links left out because something would be inside itself. */
+	circles: { link: Link; ids: string[]; what: string }[];
+}
+
+/** The same, with every property id as in the file, even when types share one. */
+export function readWorkspaceFile(text: string): ReadFile {
 	let data: unknown;
 	try {
 		data = JSON.parse(text);
@@ -274,43 +405,105 @@ export function readWorkspaceFile(text: string): Workspace {
 			"This file was made by a newer version of the app.",
 		);
 	const w = data.workspace;
+	const name = typeof w.name === "string" && w.name ? w.name : "Imported";
 	const types = Object.fromEntries(
 		records(w.types ?? {}, "Types").map((t, i) => {
 			const type = parseType(t, i);
 			return [type.id, type];
 		}),
 	);
-	const nodes: Workspace["nodes"] = {};
+	const nodes: Record<string, GraphNode & { parentId?: string }> = {};
 	records(w.nodes, "Nodes").forEach((n, i) => {
 		const node = parseNode(n, i);
+		node.typeIds = node.typeIds.filter((id) => Object.hasOwn(types, id));
 		nodes[node.id] = node;
 	});
-	for (const node of Object.values(nodes)) {
-		if (
-			node.parentId &&
-			(!nodes[node.parentId] || node.parentId === node.id)
-		)
-			node.parentId = undefined;
-		node.typeIds = node.typeIds.filter((id) => Object.hasOwn(types, id));
+	const fits = (l: { from: string; to: string }) =>
+		Object.hasOwn(nodes, l.from) &&
+		Object.hasOwn(nodes, l.to) &&
+		l.from !== l.to;
+
+	if (data.version <= OLD_VERSION) {
+		for (const node of Object.values(nodes))
+			if (
+				node.parentId &&
+				(!Object.hasOwn(nodes, node.parentId) ||
+					node.parentId === node.id)
+			)
+				node.parentId = undefined;
+		breakParentLoops(nodes);
+		for (const type of Object.values(types)) type.levelId = undefined;
+		const links: Record<string, OldLink> = {};
+		records(w.links ?? {}, "Links").forEach((l, i) => {
+			const link = { ...parseLinkEnds(l, i), needs: words(l.needs) };
+			if (fits(link)) links[link.id] = link;
+		});
+		return {
+			ws: linksForParents({ id: newId(), name, nodes, links, types }),
+			upgraded: true,
+			circles: [],
+		};
 	}
-	breakParentLoops(nodes);
-	const links: Workspace["links"] = {};
-	records(w.links ?? {}, "Links").forEach((l, i) => {
-		const link = parseLink(l, i);
-		if (nodes[link.from] && nodes[link.to] && link.from !== link.to)
-			links[link.id] = link;
+
+	for (const node of Object.values(nodes)) delete node.parentId;
+	const levels = parseLevels(w.levels);
+	for (const type of Object.values(types))
+		if (!levels.some((l) => l.id === type.levelId))
+			type.levelId = undefined;
+	const relationships = builtInRelationships();
+	records(w.relationships ?? {}, "Relationships").forEach((r, i) => {
+		const rel = parseRelationship(r, i);
+		for (const key of ["fromTypeIds", "toTypeIds"] as const)
+			rel[key] = rel[key]?.filter((id) => Object.hasOwn(types, id));
+		relationships[rel.id] = rel;
 	});
-	return {
+	let ws: Workspace = {
 		id: newId(),
-		name: typeof w.name === "string" && w.name ? w.name : "Imported",
-		nodes,
-		links,
+		name,
+		levels,
 		types,
+		relationships,
+		nodes,
+		links: {},
+		views: parseViews(w.views, { levels, types, relationships }),
 	};
+	const links: Link[] = [];
+	records(w.links ?? {}, "Links").forEach((l, i) => {
+		const link: Link = {
+			...parseLinkEnds(l, i),
+			relationshipId: str(
+				l.relationshipId,
+				`Link ${i + 1} relationshipId`,
+			),
+			note: words(l.note),
+		};
+		if (!fits(link) || !Object.hasOwn(relationships, link.relationshipId))
+			return;
+		links.push(link);
+	});
+	const circles: ReadFile["circles"] = [];
+	ws = { ...ws, links: Object.fromEntries(links.map((l) => [l.id, l])) };
+	if (
+		Object.values(relationships).some(
+			(r) =>
+				(r.hides || r.counts || r.noCircles) &&
+				circleOf(ws, r) !== undefined,
+		)
+	) {
+		// Rare, so the slow way: each link is added only if it closes no circle.
+		const kept: Workspace = { ...ws, links: {} };
+		for (const link of links) {
+			const circle = circleWith(kept, link);
+			if (circle) circles.push({ link, ...circle });
+			else kept.links[link.id] = link;
+		}
+		ws = kept;
+	}
+	return { ws, upgraded: false, circles };
 }
 
 /** A parent chain that loops back on itself makes its first node top-level. */
-function breakParentLoops(nodes: Workspace["nodes"]): void {
+function breakParentLoops(nodes: Record<string, OldNode>): void {
 	for (const start of Object.values(nodes)) {
 		const seen = new Set<string>([start.id]);
 		let at = start.parentId ? nodes[start.parentId] : undefined;

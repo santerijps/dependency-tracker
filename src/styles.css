@@ -4,7 +4,7 @@
 	color-scheme: light dark;
 	--bg: light-dark(#e9eaec, #141517);
 	--cv: light-dark(#f4f5f6, #1a1c1f);
-	--dot: light-dark(#d3d6da, #2c2f34);
+	--alt: light-dark(#e9ebee, #212429);
 	--card: light-dark(#fff, #23262a);
 	--sunk: light-dark(#eef0f2, #1d2023);
 	--ink: light-dark(#101113, #ececee);
@@ -86,6 +86,10 @@ button {
 	border-bottom: 1px solid var(--line);
 }
 
+.top > :not(.ws-menu) {
+	flex-shrink: 0;
+}
+
 .logo {
 	width: 24px;
 	height: 24px;
@@ -153,29 +157,129 @@ button {
 .canvas {
 	flex: 1;
 	position: relative;
+	overflow: hidden;
 	background: var(--cv);
 }
 
 .canvas .react-flow {
-	--xy-background-color: var(--cv);
-}
-
-.react-flow__background circle {
-	fill: var(--dot);
-}
-
-.canvas-loading {
-	position: absolute;
-	inset: 0;
-	display: grid;
-	place-items: center;
-	margin: 0;
-	color: var(--mut);
+	--xy-background-color: transparent;
 }
 
 .markers {
 	position: absolute;
 }
+
+/* The ground behind a level's cards. */
+.react-flow__node-band {
+	pointer-events: none !important;
+}
+
+.band {
+	width: 100%;
+	height: 100%;
+}
+
+.band.alt {
+	background: var(--alt);
+}
+
+/* Hidden levels: a gap in the ground, with a button on it. */
+.band.strip {
+	border-block: 1px dashed var(--line);
+	background: var(--bg);
+}
+
+.band-name {
+	position: absolute;
+	left: 0;
+	z-index: 5;
+	width: 132px;
+	padding: 2px 8px 2px 10px;
+	pointer-events: none;
+	font-size: 12.5px;
+	line-height: 17px;
+	/* Hides the cards that move below it, and nothing else. */
+	background: var(--cv);
+}
+
+.band-name.alt {
+	background: var(--alt);
+}
+
+/* One line, in a level too low for two: as wide as the name, without a box. */
+.band-name.small {
+	padding-block: 0;
+	font-size: 11.5px;
+	line-height: 15px;
+	background: none;
+}
+
+.band-name.small span {
+	display: none;
+}
+
+.band-name b {
+	display: block;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.band-name span {
+	color: var(--mut);
+}
+
+.strip-btn {
+	position: absolute;
+	left: 8px;
+	z-index: 5;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	max-width: calc(100% - 16px);
+	padding: 0 10px 0 6px;
+	transform: translateY(-50%);
+	border: 1px solid var(--line);
+	border-radius: 13px;
+	background: var(--card);
+	font-size: 12.5px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.strip-btn:hover {
+	background: var(--sunk);
+	border-color: var(--acc);
+}
+
+.strip-btn > .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.strip-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--mut);
+}
+
+.strip-text b {
+	font-weight: 600;
+	color: var(--ink);
+}
+
+.ask {
+	position: absolute;
+	inset: 0;
+	z-index: 6;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+}
+
+/* ---------- handles ---------- */
 
 .react-flow__handle {
 	min-width: 0;
@@ -196,18 +300,17 @@ button {
 }
 
 .connecting .react-flow__handle.target {
+	z-index: 1;
 	pointer-events: all;
 }
 
-.connecting .react-flow__node:hover .card,
-.connecting .react-flow__node:hover .group {
+.connecting .react-flow__node:hover .card {
 	border-color: var(--acc);
 }
 
 /*
- * Drag from the dot on a node's right edge to link it to what it requires. Links
- * start at the handle's outer side, so the handle itself has no size: it is a
- * point on the edge, and the dot is drawn beside it.
+ * Drag from the dot on a card's right edge to link it to another. The handle
+ * itself has no size, so that it is a point on the edge; the dot is drawn on it.
  */
 .react-flow__handle.source {
 	--dot-size: 14px;
@@ -221,7 +324,7 @@ button {
 .react-flow__handle.source::after {
 	content: "";
 	position: absolute;
-	left: 0;
+	left: calc(var(--dot-size) / -2);
 	top: calc(var(--dot-size) / -2);
 	width: var(--dot-size);
 	height: var(--dot-size);
@@ -241,6 +344,10 @@ button {
 	}
 }
 
+.far .react-flow__handle.source {
+	display: none;
+}
+
 .linking .react-flow__node {
 	cursor: crosshair;
 }
@@ -250,8 +357,8 @@ button {
 }
 
 /*
- * Dimming keeps text at full contrast (WCAG 1.4.3): everything not on the
- * selected path turns grey and flat instead of transparent.
+ * Dimming keeps text at full contrast (WCAG 1.4.3): everything that is not
+ * about the selection turns grey and flat instead of transparent.
  */
 .react-flow__node.dim .card {
 	color: var(--mut);
@@ -262,7 +369,6 @@ button {
 
 .react-flow__node.dim .card .chip,
 .react-flow__node.dim .card .pill,
-.react-flow__node.dim .card .bar,
 .react-flow__node.dim .card .blk-tag {
 	filter: grayscale(1);
 }
@@ -273,11 +379,7 @@ button {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.react-flow__edge-path.link {
-		transition: opacity 120ms;
-	}
-
-	.react-flow__node {
+	.react-flow__node-card {
 		animation: appear 180ms ease-out;
 	}
 
@@ -288,43 +390,488 @@ button {
 	}
 }
 
-.zoom {
-	display: flex;
-	flex-direction: column;
+/* ---------- lines ---------- */
+
+.line-met {
+	--lc: var(--met);
+}
+
+.line-warn {
+	--lc: var(--warn);
+}
+
+.line-block {
+	--lc: var(--block);
+}
+
+.line-unk {
+	--lc: var(--unk);
+}
+
+.line-grey {
+	--lc: light-dark(#8b9097, #7c828a);
+}
+
+.line-blue {
+	--lc: light-dark(#2a62c9, #7fa6f5);
+}
+
+.line-purple {
+	--lc: light-dark(#6a3fb5, #b99af0);
+}
+
+.line-teal {
+	--lc: light-dark(#0e7c86, #4fc3cc);
+}
+
+.line-pink {
+	--lc: light-dark(#b02a78, #f08cc4);
+}
+
+.line-brown {
+	--lc: light-dark(#7d4f2a, #cf9f78);
+}
+
+.line-olive {
+	--lc: light-dark(#66700f, #bcc75a);
+}
+
+.line-indigo {
+	--lc: light-dark(#4338a8, #9d97f2);
+}
+
+.markers path {
+	fill: var(--lc);
+}
+
+.react-flow__edge {
+	cursor: pointer;
+}
+
+.react-flow__edge-path.link {
+	fill: none;
+	stroke: var(--lc);
+	stroke-width: 1.5;
+	vector-effect: non-scaling-stroke;
+}
+
+.react-flow__edge-path.dotted {
+	stroke-dasharray: 2 4;
+	stroke-linecap: round;
+}
+
+/* Not between these two themselves, but between something inside them. */
+.react-flow__edge-path.moved {
+	stroke-dasharray: 7 4;
+}
+
+.react-flow__edge:hover .link,
+.react-flow__edge:focus-visible .link,
+.react-flow__edge-path.hot {
+	stroke-width: 2.8;
+}
+
+.react-flow__edge-path.hot.line-grey {
+	stroke: var(--ink);
+}
+
+.react-flow__edge:focus-visible {
+	outline: none;
+}
+
+.react-flow__edge:focus-visible .link {
+	stroke: var(--acc);
+	stroke-width: 4;
+}
+
+.react-flow__edge-path.dim {
+	opacity: 0.12;
+}
+
+/* Above the lines, below the cards. */
+.react-flow__edgelabel-renderer {
+	z-index: 1;
+}
+
+.react-flow .react-flow__connectionline {
+	z-index: 4000;
+}
+
+.react-flow__connection-path {
+	stroke: var(--acc);
+	stroke-width: 2;
+}
+
+.count {
+	position: absolute;
+	pointer-events: all;
+	padding: 0 6px;
+	border: 1px solid var(--lc);
+	border-radius: 9px;
 	background: var(--card);
-	border: 1px solid var(--line);
-	border-radius: 10px;
-	box-shadow: var(--shadow);
-	overflow: hidden;
+	color: var(--lc);
+	font: 600 11.5px/16px var(--font);
+	cursor: pointer;
 }
 
-.zoom .btn {
-	border-radius: 0;
+.count.hot {
+	background: var(--lc);
+	color: var(--card);
 }
 
-.zoom .btn.sep {
+.count.dim {
+	opacity: 0.25;
+}
+
+/* Too small to read, and in the way. */
+.far .count {
+	display: none;
+}
+
+/* ---------- below the map ---------- */
+
+.foot {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 4px 16px;
+	min-height: 44px;
+	padding: 2px 8px 2px 14px;
+	background: var(--card);
 	border-top: 1px solid var(--line);
 }
 
+.summary {
+	flex: 1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 16px;
+	font-size: 13px;
+	color: var(--mut);
+}
+
+.summary b {
+	font-weight: 600;
+	color: var(--ink);
+}
+
+.warn-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--warn);
+	font-weight: 600;
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+
+.warn-tag .icon {
+	width: 13px;
+	height: 13px;
+}
+
+.zoom {
+	display: flex;
+	flex: none;
+	align-items: center;
+}
+
 .zoom small {
+	width: 44px;
 	text-align: center;
 	font: 500 12px var(--mono);
 	color: var(--mut);
-	padding: 2px 0;
 }
 
-.summary {
+/* ---------- filters ---------- */
+
+.filters {
+	position: relative;
+	z-index: 18;
+	flex: none;
 	display: flex;
-	gap: 6px;
 	flex-wrap: wrap;
-	justify-content: flex-end;
+	gap: 6px;
+	padding: 6px 10px;
+	background: var(--card);
+	border-bottom: 1px solid var(--line);
 }
 
-.summary .pill {
-	height: 30px;
-	box-shadow: var(--shadow);
+.filter {
+	position: relative;
+}
+
+.filter-btn {
+	max-width: 260px;
+	padding-right: 7px;
+	font-size: 13.5px;
+}
+
+.filter-label {
+	flex: none;
+	color: var(--mut);
+	font-weight: 400;
+}
+
+.filter-value {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.filter-btn.on,
+.filter-btn.on .filter-label {
+	border-color: var(--acc);
+	color: var(--acc);
+	background: var(--accbg);
+}
+
+.filter-btn .icon {
+	width: 15px;
+	height: 15px;
+}
+
+.filter-pop {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	z-index: 20;
+	width: min(360px, calc(100vw - 20px));
+	overflow: hidden;
 	background: var(--card);
 	border: 1px solid var(--line);
+	border-radius: 12px;
+	box-shadow: 0 14px 40px #00000033;
+}
+
+.filter-find {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: var(--target);
+	margin: 8px;
+	padding: 0 4px 0 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--card);
+}
+
+.filter-find:focus-within {
+	border-color: var(--acc);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 30%, transparent);
+}
+
+.filter-find > .icon {
+	width: 15px;
+	height: 15px;
+	color: var(--mut);
+}
+
+.filter-find input {
+	flex: 1;
+	min-width: 0;
+	min-height: 30px;
+	padding: 0;
+	border: 0;
+	outline: 0;
+	background: none;
+	font: inherit;
+	color: inherit;
+}
+
+.filter-list {
+	max-height: min(520px, calc(100dvh - 240px));
+	overflow-y: auto;
+	padding: 4px 0 8px;
+}
+
+.filter-list h3 {
+	margin: 0;
+	padding: 10px 14px 2px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--mut);
+}
+
+.filter-all {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 0 8px 4px;
+	margin-bottom: 4px;
+	border-bottom: 1px solid var(--soft);
+}
+
+.filter-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 8px 0 14px;
+}
+
+.filter-row:hover {
+	background: var(--sunk);
+}
+
+.filter-row label {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: var(--target);
+	cursor: pointer;
+}
+
+.filter-row input {
+	flex: none;
+	width: 17px;
+	height: 17px;
+	margin: 0;
+	accent-color: var(--acc);
+}
+
+.filter-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.filter-row small {
+	flex: none;
+	color: var(--mut);
+	font-size: 12.5px;
+}
+
+/* Explanations, unlike counts, go below the name. */
+.pop-lines label {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 0 10px;
+	padding-block: 6px;
+}
+
+.pop-lines input {
+	grid-row: 1 / span 2;
+}
+
+.pop-lines small {
+	white-space: normal;
+}
+
+.link-btn {
+	flex: none;
+	min-height: var(--target);
+	padding: 0 6px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--acc);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.link-btn:hover {
+	text-decoration: underline;
+}
+
+.link-btn:disabled {
+	color: var(--mut);
+	cursor: default;
+	text-decoration: none;
+}
+
+.filter-none,
+.filter-empty {
+	margin: 0;
+	padding: 6px 14px;
+	color: var(--mut);
+	font-size: 13px;
+}
+
+.filter-empty p {
+	margin: 0 0 8px;
+}
+
+.view-name {
+	flex: 1;
+	min-height: var(--target);
+	display: flex;
+	align-items: center;
+	padding: 0;
+	border: 0;
+	background: none;
+	text-align: left;
+	cursor: pointer;
+}
+
+.view-name.on {
+	color: var(--acc);
+	font-weight: 600;
+}
+
+.filter-add {
+	width: calc(100% - 12px);
+	margin: 4px 6px 0;
+	color: var(--acc);
+}
+
+.clear-filters {
+	color: var(--acc);
+	font-size: 13.5px;
+}
+
+.clear-filters .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.only {
+	flex: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-height: 42px;
+	padding: 4px 10px 4px 14px;
+	background: var(--accbg);
+	border-bottom: 1px solid var(--line);
+	font-size: 13.5px;
+}
+
+.only-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	min-height: 28px;
+	max-width: 260px;
+	padding: 0 10px;
+	border: 1px solid var(--acc);
+	border-radius: 8px;
+	background: var(--card);
+	font-weight: 600;
+}
+
+.only-chip > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.only-chip .btn.ic.sm {
+	width: 24px;
+	min-height: 24px;
+	margin-right: -6px;
+}
+
+.only-chip .icon {
+	width: 13px;
+	height: 13px;
+}
+
+/* Beside the "Show toolbar" button. */
+.bare > .only {
+	padding-left: 170px;
 }
 
 /* ---------- pills, chips, bars ---------- */
@@ -387,11 +934,6 @@ button {
 	color: var(--unk);
 }
 
-.summary .pill.block,
-.summary .pill.warn {
-	background: var(--card);
-}
-
 .chip {
 	font: 500 11.5px var(--mono);
 	color: var(--mut);
@@ -409,34 +951,13 @@ button {
 	gap: 4px;
 }
 
-.chip.multi > span:first-child {
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.bar {
-	flex: 1;
-	height: 6px;
-	border-radius: 3px;
-	background: var(--soft);
-	overflow: hidden;
-}
-
-.bar i {
-	display: block;
-	height: 100%;
-	background: var(--acc);
-}
-
-.pct {
-	font: 500 12.5px var(--mono);
-	white-space: nowrap;
+.chip.multi > span:nth-child(2) {
 	flex: none;
 }
 
-.pct small {
-	font: 400 12px var(--font);
-	color: var(--mut);
+.chip.multi > span:first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .exp {
@@ -445,22 +966,17 @@ button {
 	justify-content: center;
 	gap: 3px;
 	height: 24px;
-	min-width: 24px;
-	padding: 0 7px;
+	min-width: 26px;
+	padding: 0 6px;
 	border: 1px solid var(--line);
 	border-radius: 6px;
 	background: var(--card);
-	font: 500 12px var(--font);
+	font: 600 12.5px var(--font);
 	cursor: pointer;
 }
 
 .exp:hover {
 	background: var(--sunk);
-}
-
-.exp .icon {
-	width: 12px;
-	height: 12px;
 }
 
 .blk-tag {
@@ -496,79 +1012,71 @@ button {
 	color: var(--met);
 }
 
-/* ---------- cards (match cardSize() in nodes.tsx) ---------- */
+/* ---------- cards (match HEIGHT in cardView.ts) ---------- */
 
 .card {
+	position: relative;
 	height: 100%;
+	display: flex;
+	flex-direction: column;
+	padding: 8px 12px;
+	overflow: hidden;
 	background: var(--card);
 	border: 1px solid var(--line);
 	border-radius: 10px;
 	box-shadow: 0 1px 2px #0000001a;
-	padding: 10px 12px;
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	overflow: hidden;
 	cursor: pointer;
 }
 
 .card.blk {
 	border-color: var(--block);
-	box-shadow: 0 0 0 1px var(--block);
 }
 
 .selected > .card,
-.selected > .group.alone,
-.hl > .card,
-.hl > .group.alone {
+.hl > .card {
 	border-color: var(--acc);
-	box-shadow: 0 0 0 3px var(--acc);
+	box-shadow: 0 0 0 2px var(--acc);
 }
 
 .card-head {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	height: 22px;
-	flex: none;
-}
-
-.card-status {
-	display: flex;
+	gap: 5px;
 	height: 24px;
+	margin-right: -5px;
+	padding-bottom: 2px;
 	flex: none;
 }
 
-.card-head .grow,
-.cell-line .grow {
+.card-head .grow {
 	flex: 1;
 }
 
-/* A long type leaves room for the status, which is cut off last. */
 .card-head .chip {
-	flex: none;
-	max-width: 40%;
-}
-
-.card-head .chip:not(:has(~ .pill)) {
 	flex: 0 1 auto;
-	max-width: none;
 }
 
-/* Holds the info button too when there is no row above the name. */
-.name-row {
-	display: flex;
-	gap: 6px;
+/* Nothing above the name: the buttons sit beside it. */
+.card.bare {
+	justify-content: center;
+}
+
+.card.bare .card-head {
+	position: absolute;
+	top: 7px;
+	right: 7px;
+	margin: 0;
+}
+
+.card.bare .card-name {
+	margin-right: 62px;
+}
+
+.homes {
 	flex: none;
-}
-
-.name-row > b {
-	flex: 1;
-	min-width: 0;
-}
-
-.name-row > .info {
-	margin: -2px 0;
+	font-size: 11.5px;
+	color: var(--mut);
+	white-space: nowrap;
 }
 
 .card-name {
@@ -582,16 +1090,39 @@ button {
 	flex: none;
 }
 
-.card-desc {
-	margin: 0;
-	color: var(--mut);
-	font-size: 13px;
-	line-height: 17px;
-	overflow-wrap: anywhere;
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
+.card-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 28px;
+	padding-top: 4px;
 	flex: none;
+}
+
+.done {
+	font-size: 12.5px;
+	color: var(--mut);
+	white-space: nowrap;
+	flex: none;
+}
+
+.card-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 19px;
+	flex: none;
+	font-size: 12.5px;
+}
+
+.card-line.note {
+	color: var(--mut);
+}
+
+.card-line.note span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .props {
@@ -600,8 +1131,12 @@ button {
 	gap: 0 10px;
 	margin: 0;
 	font-size: 12.5px;
-	line-height: 18px;
+	line-height: 19px;
 	flex: none;
+}
+
+.card .props {
+	margin-top: 3px;
 }
 
 .props dt {
@@ -619,450 +1154,47 @@ button {
 	white-space: nowrap;
 }
 
-/* Rows of label, bar, percentage; the expand button sits at the end. */
-.card-foot {
-	margin-top: auto;
-	display: grid;
-	grid-template-columns: auto minmax(24px, 1fr) auto auto;
-	grid-auto-rows: 24px;
-	align-items: center;
-	column-gap: 8px;
-	flex: none;
-	font-size: 12.5px;
+/* Zoomed out, a card is only its name, as large as fits. */
+.far .card {
+	justify-content: center;
+	padding: 4px 10px;
 }
 
-.meter-l {
-	grid-column: 1;
-	color: var(--mut);
-	font-size: 12px;
-}
-
-.card-foot:empty {
+.far .card > :not(.card-head, .card-name) {
 	display: none;
 }
 
-.foot-line {
-	grid-column: 1 / 4;
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-width: 0;
+.far .card .card-name {
+	margin: 0;
+	font-size: 22px;
+	line-height: 26px;
+	/* The name's own number of lines is for the small type. */
+	-webkit-line-clamp: 2 !important;
 }
 
-.card-foot .exp {
-	grid-column: 4;
-	grid-row: 1;
-}
-
-.card-foot:has(> .foot-line) .exp {
-	grid-row: 1 / span 2;
-}
-
-/* ---------- open nodes (match headerWidth() and cellHeight() in nodes.tsx) ---------- */
-
-/*
- * An open node is one panel. What is inside it spans its full width at every
- * depth and shares its borders. The shade of a header, and of the rail down the
- * left edge beside its contents, tells the level: lighter is a child, the same
- * shade a sibling. The rail is one fixed width, so depth never costs space.
- */
-.shade-0 {
-	--shade: light-dark(#cbd3e3, #39435a);
-	--rail: light-dark(#33456f, #9db2ea);
-}
-
-.shade-1 {
-	--shade: light-dark(#dde3ee, #2f3748);
-	--rail: light-dark(#6078ae, #6c83bf);
-}
-
-.shade-2 {
-	--shade: light-dark(#eaeef6, #292f3b);
-	--rail: light-dark(#93a6d1, #4c5f92);
-}
-
-.shade-3 {
-	--shade: light-dark(#f5f7fb, #252930);
-	--rail: light-dark(#c3cee7, #394669);
-}
-
-.rail {
-	background: linear-gradient(var(--rail), var(--rail)) 0 0 / 6px 100%
-		no-repeat var(--shade);
-}
-
-.group {
-	position: relative;
-	height: 100%;
-	/* Shows between the cards of children that link to each other. */
-	background: linear-gradient(var(--rail), var(--rail)) 0 0 / 6px 100%
-		no-repeat var(--sunk);
-}
-
-.group.alone {
-	border: 1px solid var(--line);
-	border-radius: 10px;
-	box-shadow: var(--shadow);
-}
-
-.group.alone.blk {
-	border-color: var(--block);
-}
-
-.corner-left {
-	border-bottom-left-radius: 9px;
-}
-
-.corner-right {
-	border-bottom-right-radius: 9px;
-}
-
-.corner-both {
-	border-bottom-left-radius: 9px;
-	border-bottom-right-radius: 9px;
-}
-
-.bar-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	height: 44px;
-	padding: 0 14px;
-	cursor: pointer;
-}
-
-.alone > .bar-head {
-	border-radius: 9px 9px 0 0;
-}
-
-.inside > .bar-head {
-	border-top: 1px solid var(--line);
-}
-
-.inside:not(.is-open) > .bar-head {
-	border-bottom-left-radius: inherit;
-	border-bottom-right-radius: inherit;
-}
-
-.bar-head b {
-	font-size: 14.5px;
-	font-weight: 600;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.bar-path {
-	flex: none;
-	display: flex;
-	gap: 4px;
-	/* The name after it belongs to it. */
-	margin-right: -4px;
-	font-size: 14.5px;
-	font-weight: 500;
-	color: var(--mut);
-	white-space: nowrap;
-}
-
-.bar-path > span {
-	max-width: 150px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.bar-head .grow {
-	flex: 1;
-}
-
-.bar-head .chip,
-.bar-head .pill,
-.bar-head .pct,
-.bar-head .ready,
-.bar-head .exp {
-	flex: none;
-}
-
-.bar-head .chip {
-	max-width: 140px;
-}
-
-.bar-head .pill {
-	max-width: 220px;
-}
-
-.bar-head .exp {
-	border-color: transparent;
-	background: none;
-}
-
-.bar-head .exp:hover {
-	background: var(--card);
-}
-
-.cell {
-	--shade: var(--card);
-	position: relative;
-	height: 100%;
-	padding: 9px 14px 8px;
-	border-top: 1px solid var(--line);
-	background-color: var(--card);
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	cursor: pointer;
-}
-
-.cell.rail {
-	padding-left: 22px;
-}
-
-.cell.right {
-	border-left: 1px solid var(--line);
-}
-
-.react-flow__node:hover > .cell {
-	background-color: var(--sunk);
-}
-
-.cell-name {
-	font-size: 13.5px;
-	line-height: 18px;
-	font-weight: 600;
-	overflow: hidden;
-	overflow-wrap: anywhere;
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	flex: none;
-}
-
-.cell-line {
-	display: flex;
-	gap: 10px;
-	height: 18px;
-	flex: none;
-	font-size: 13px;
-	line-height: 18px;
-	color: var(--mut);
-}
-
-.cell-desc {
-	flex: 1;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* Drawn inside: an outer ring would be covered by the neighbours. */
-.selected > .cell::after,
-.selected > .inside::after,
-.hl > .cell::after,
-.hl > .inside::after,
-.connecting .react-flow__node:hover > .cell::after,
-.connecting .react-flow__node:hover > .inside::after,
-.cell.blk::after,
-.inside.blk::after {
-	content: "";
+.far .card .card-head {
 	position: absolute;
-	inset: 0;
-	border: 2px solid var(--acc);
-	border-radius: inherit;
-	pointer-events: none;
+	top: 4px;
+	right: 4px;
+	height: auto;
+	margin: 0;
+	padding: 0;
 }
 
-.react-flow__node:not(.selected, .hl) > .blk:is(.cell, .inside)::after {
-	border: 1.5px solid var(--block);
+.far .card .card-head > :not(.exp),
+.far .react-flow__node:not(:hover, .selected, :focus-within) .exp {
+	display: none;
 }
 
-/* An open node's ring goes around its header: its children cover the rest. */
-.inside.is-open::after {
-	height: 44px;
+.far .exp {
+	min-width: 44px;
+	height: 38px;
+	font-size: 21px;
 }
 
-.react-flow__node:has(> :is(.cell, .inside)):focus-visible {
-	outline-offset: -3px;
-}
-
-.react-flow__node.dim > .cell {
-	color: var(--mut);
-	background-color: var(--sunk);
-}
-
-.react-flow__node.dim > .cell :is(.chip, .pill, .bar, .blk-tag) {
-	filter: grayscale(1);
-}
-
-/*
- * Links to an open node meet its header, not its middle, where they would seem
- * to belong to a child. Dropping on the body still connects to it.
- */
-.is-open > .react-flow__handle.target {
-	height: 44px;
-}
-
-.is-open > .react-flow__handle.target::after {
-	content: "";
-	position: absolute;
-	inset: 0 0 auto;
-	height: var(--height);
-}
-
-.is-open > .react-flow__handle.source {
-	top: 22px;
-}
-
-/* ---------- edges ---------- */
-
-.react-flow__edge-path.link {
-	stroke-width: 1.8;
-	stroke: var(--unk);
-}
-
-.react-flow__edge-path.met {
-	stroke: var(--met);
-}
-
-.react-flow__edge-path.warn {
-	stroke: var(--warn);
-}
-
-.react-flow__edge-path.block {
-	stroke: var(--block);
-}
-
-.react-flow__edge-path.roll {
-	stroke-dasharray: 7 5;
-}
-
-.react-flow__edge-path.sel {
-	stroke: var(--acc);
-	stroke-width: 3.5;
-}
-
-.react-flow__edge-path.dim {
-	opacity: 0.25;
-}
-
-.m-met {
-	fill: var(--met);
-}
-
-.m-warn {
-	fill: var(--warn);
-}
-
-.m-block {
-	fill: var(--block);
-}
-
-.m-unk {
-	fill: var(--unk);
-}
-
-.m-sel {
-	fill: var(--acc);
-}
-
-/*
- * Labels take their own place among the layers (LAYER in Canvas.tsx): on top of
- * closed nodes, under a raised link unless they are its own, and behind closed
- * nodes when faded.
- */
-.react-flow__edgelabel-renderer {
-	z-index: auto;
-}
-
-.react-flow .react-flow__connectionline {
-	z-index: 4000;
-}
-
-.edge-label {
-	position: absolute;
-	z-index: 2500;
-	pointer-events: all;
-	display: inline-flex;
-	gap: 4px;
-	align-items: center;
-	min-height: 24px;
-	max-width: 168px;
-	background: var(--card);
-	border: 1px solid var(--line);
-	border-radius: 999px;
-	padding: 2px 8px;
-	font-size: 12px;
-	white-space: nowrap;
-	box-shadow: 0 1px 2px #0000001a;
-	cursor: pointer;
-}
-
-.edge-label .icon {
-	width: 12px;
-	height: 12px;
-}
-
-.edge-label > :not(.edge-text) {
-	flex: none;
-}
-
-.edge-text {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.edge-label.block {
-	color: var(--block);
-	border-color: var(--block);
-}
-
-.edge-label.warn {
-	color: var(--warn);
-	border-color: var(--warn);
-}
-
-.edge-label.met {
-	color: var(--met);
-}
-
-.edge-label.unk {
-	color: var(--unk);
-}
-
-.edge-label.sel {
-	background: var(--acc);
-	border-color: var(--acc);
-	color: light-dark(#fff, #0d1530);
-}
-
-.edge-label.raised {
-	z-index: 3500;
-}
-
-.edge-label.dim {
-	z-index: 1500;
-	color: var(--mut);
-	border-color: var(--soft);
-	background: var(--sunk);
-	box-shadow: none;
-}
-
-.edge-label.dim .rough,
-.edge-label.dim .cnt,
-.edge-label.dim .icon {
-	color: var(--mut);
-}
-
-.edge-label .cnt {
-	font: 600 11.5px var(--mono);
-}
-
-.edge-label .rough {
-	font-weight: 600;
-	color: var(--acc);
-	background: var(--accbg);
-	border-radius: 999px;
-	padding: 0 6px;
-	margin-right: -4px;
+.far .card.blk,
+.far .card.blk-in {
+	background: color-mix(in srgb, var(--block) 14%, var(--card));
 }
 
 /* ---------- side panel ---------- */
@@ -1177,15 +1309,6 @@ button {
 	color: var(--met);
 }
 
-.paths {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
 .path {
 	border: 1px solid var(--line);
 	border-radius: 10px;
@@ -1200,8 +1323,20 @@ button {
 	color: var(--mut);
 }
 
-.path > .crumb b {
+.crumb-btn {
+	min-width: 24px;
+	min-height: 24px;
+	padding: 0;
+	border: 0;
+	background: none;
 	color: var(--acc);
+	font-weight: 600;
+	text-align: left;
+	cursor: pointer;
+}
+
+.crumb-btn:hover {
+	text-decoration: underline;
 }
 
 .req {
@@ -1234,15 +1369,6 @@ button {
 
 .state-ic.unk {
 	color: var(--unk);
-}
-
-.needs {
-	color: var(--mut);
-	font-size: 13px;
-}
-
-.needs q {
-	color: var(--ink);
 }
 
 .row {
@@ -1278,6 +1404,7 @@ button {
 }
 
 .list-btn {
+	flex: 1;
 	display: flex;
 	min-width: 0;
 	flex-wrap: wrap;
@@ -1307,6 +1434,92 @@ button {
 	margin: 0;
 }
 
+.rel-word {
+	font-weight: 400;
+	color: var(--mut);
+}
+
+.more {
+	align-self: flex-start;
+	margin-top: 4px;
+	color: var(--acc);
+}
+
+.panel-body section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.home-btn {
+	min-height: 30px;
+	padding: 0;
+	border: 0;
+	background: none;
+	text-align: left;
+	cursor: pointer;
+}
+
+.home-btn:hover {
+	color: var(--acc);
+}
+
+.why-not {
+	font-size: 13px;
+	color: var(--mut);
+}
+
+.why-not summary {
+	padding: 3px 0;
+	cursor: pointer;
+}
+
+.why-not ul {
+	margin: 4px 0 0;
+	padding-left: 18px;
+}
+
+/* ---------- choosing a node ---------- */
+
+.picker {
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	overflow: hidden;
+}
+
+.picker ul {
+	list-style: none;
+	margin: 0;
+	padding: 0 4px 4px;
+	max-height: 260px;
+	overflow-y: auto;
+}
+
+.picker li {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-height: 40px;
+	padding: 3px 8px;
+	border-radius: 7px;
+	font-size: 13.5px;
+	line-height: 1.3;
+	cursor: pointer;
+}
+
+.picker li[aria-selected="true"] {
+	background: var(--accbg);
+}
+
+.picker li[aria-disabled] {
+	color: var(--mut);
+	cursor: default;
+}
+
+.picker li small {
+	color: var(--mut);
+}
+
 /* ---------- forms ---------- */
 
 .field {
@@ -1329,6 +1542,7 @@ button {
 	padding: 6px 10px;
 	font: inherit;
 	font-size: 14px;
+	font-weight: 400;
 	color: var(--ink);
 }
 
@@ -1406,7 +1620,7 @@ textarea.input {
 	color: var(--ink);
 }
 
-.state .btn:not(.o) {
+.state .btn:not(.o, .dng-fill) {
 	color: var(--acc);
 }
 
@@ -1433,13 +1647,14 @@ textarea.input {
 
 .ws-menu {
 	position: relative;
+	min-width: 0;
 }
 
 .btn.ws {
 	font-weight: 600;
 	font-size: 15px;
 	padding-inline: 6px;
-	max-width: 40vw;
+	max-width: min(40vw, 100%);
 }
 
 .ws-name {
@@ -1558,7 +1773,7 @@ textarea.input {
 .toast {
 	position: fixed;
 	left: 50%;
-	bottom: 18px;
+	bottom: 56px;
 	transform: translateX(-50%);
 	z-index: 30;
 	display: flex;
@@ -1666,6 +1881,10 @@ kbd {
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
+}
+
+.empty-card > .btn {
+	align-self: start;
 }
 
 .empty-card h2 {
@@ -2026,6 +2245,10 @@ select.input {
 	min-width: 0;
 }
 
+.tb > * {
+	flex: none;
+}
+
 .tb h3 {
 	margin: 0;
 }
@@ -2036,11 +2259,18 @@ select.input {
 }
 
 .type-head {
-	display: grid;
-	grid-template-columns: minmax(0, 340px) auto;
-	justify-content: space-between;
+	display: flex;
+	flex-wrap: wrap;
 	align-items: end;
 	gap: 12px;
+}
+
+.type-head .field {
+	flex: 0 1 280px;
+}
+
+.type-head .btn {
+	margin-left: auto;
 }
 
 .type-default {
@@ -2052,6 +2282,254 @@ select.input {
 
 .type-default .muted {
 	font-size: 13px;
+}
+
+.type-default select.input {
+	width: auto;
+	max-width: 260px;
+}
+
+/* ---------- model: levels and relationships ---------- */
+
+.types .tabs {
+	flex: none;
+	border-bottom: 1px solid var(--soft);
+}
+
+.model-panel {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.model-panel > .tb {
+	flex: 1;
+}
+
+.tl .filter-find,
+.levels .filter-find {
+	flex: none;
+	margin: 0 0 4px;
+}
+
+.levels .filter-find {
+	max-width: 340px;
+}
+
+.lv-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.lv {
+	position: relative;
+	display: grid;
+	grid-template-columns: auto 24px minmax(130px, 200px) 1fr 74px auto;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 0;
+	border-top: 1px solid var(--soft);
+}
+
+.lv:last-child {
+	border-bottom: 1px solid var(--soft);
+}
+
+.lv.dragged {
+	opacity: 0.5;
+}
+
+.lv.drop-before::before,
+.lv.drop-after::before {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--acc);
+}
+
+.lv.drop-before::before {
+	top: -2px;
+}
+
+.lv.drop-after::before {
+	bottom: -2px;
+}
+
+.lv-grip {
+	cursor: grab;
+	color: var(--mut);
+	touch-action: none;
+}
+
+.lv-no {
+	text-align: right;
+	color: var(--mut);
+	font-variant-numeric: tabular-nums;
+}
+
+.lv-types {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.lv-types .chip {
+	align-items: center;
+	max-width: 100%;
+	font: 500 12.5px var(--font);
+	color: var(--ink);
+	padding: 2px 4px 2px 8px;
+	min-height: 26px;
+}
+
+.lv-types .chip:not(:has(button)) {
+	padding-right: 8px;
+}
+
+.lv-types .chip button {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	background: none;
+	color: var(--mut);
+	cursor: pointer;
+}
+
+.lv-types .chip button:hover {
+	background: var(--soft);
+	color: var(--ink);
+}
+
+.lv-types .chip .icon {
+	width: 12px;
+	height: 12px;
+}
+
+.input.lv-add {
+	width: 112px;
+	color: var(--mut);
+}
+
+.lv-count {
+	color: var(--mut);
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+
+.lv-acts {
+	display: flex;
+}
+
+.lv-none {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+}
+
+.lv-none .muted {
+	flex-basis: 100%;
+}
+
+.rel-reads b {
+	color: var(--ink);
+}
+
+.switches {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.switches legend {
+	padding: 0 0 8px;
+	font-weight: 600;
+}
+
+.switches legend .muted {
+	font-weight: 400;
+}
+
+.switches .check,
+.check.circles {
+	align-items: flex-start;
+	min-height: auto;
+}
+
+.switches .check:has(:disabled) {
+	cursor: default;
+}
+
+.switches b,
+.circles b {
+	font-weight: 500;
+}
+
+.switches small,
+.circles small {
+	display: block;
+	font-size: 13px;
+	color: var(--mut);
+}
+
+.rel-line {
+	align-items: start;
+}
+
+.swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.swatch {
+	position: relative;
+	display: block;
+	width: var(--target);
+	height: var(--target);
+	border: 1px solid transparent;
+	border-radius: 8px;
+	cursor: pointer;
+}
+
+.swatch::after {
+	content: "";
+	position: absolute;
+	inset: 7px;
+	border-radius: 50%;
+	background: var(--lc);
+}
+
+.swatch:has(:checked) {
+	border-color: var(--ink);
+}
+
+.swatch:has(:focus-visible) {
+	outline: 3px solid var(--acc);
+	outline-offset: 1px;
+}
+
+.swatch input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
 }
 
 .pt-wrap {
@@ -2154,6 +2632,12 @@ table.pt {
 }
 
 .type-foot {
+	position: sticky;
+	bottom: -14px;
+	z-index: 1;
+	margin: 0 -16px -14px;
+	padding: 10px 16px;
+	background: var(--card);
 	display: flex;
 	align-items: center;
 	gap: 12px;
@@ -2233,7 +2717,7 @@ table.pt {
 	.info::after {
 		content: "";
 		position: absolute;
-		inset: -9px;
+		inset: -7px;
 	}
 }
 
@@ -2630,6 +3114,15 @@ table.pt {
 
 .res-list:empty {
 	display: none;
+}
+
+.res-only {
+	flex: none;
+	visibility: hidden;
+}
+
+.res.on .res-only {
+	visibility: visible;
 }
 
 .grpT {

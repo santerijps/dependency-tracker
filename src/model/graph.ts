@@ -1,159 +1,116 @@
-import type { GraphNode, Workspace } from "./types";
+import { levelOf } from "./levels";
+import type { Link, Workspace } from "./types";
 
-/** Child ids per parent id, and the top-level node ids. */
+/** Who is linked to whom, for the links that hide, count or anything at all. */
 export interface GraphIndex {
-	roots: string[];
-	children: Map<string, string[]>;
+	/** Node id → the nodes it is part of, each once. */
+	homes: Map<string, string[]>;
+	/** Node id → what it contains, each once. */
+	kids: Map<string, string[]>;
+	/** Node id → the nodes that count towards its progress. */
+	counted: Map<string, string[]>;
+	out: Map<string, Link[]>;
+	into: Map<string, Link[]>;
+	level: Map<string, number>;
+}
+
+function push<T>(map: Map<string, T[]>, key: string, value: T): void {
+	const list = map.get(key);
+	if (!list) map.set(key, [value]);
+	else if (!list.includes(value)) list.push(value);
 }
 
 export function indexGraph(ws: Workspace): GraphIndex {
-	const roots: string[] = [];
-	const children = new Map<string, string[]>();
-	for (const node of Object.values(ws.nodes)) {
-		if (node.parentId && ws.nodes[node.parentId]) {
-			const list = children.get(node.parentId);
-			if (list) list.push(node.id);
-			else children.set(node.parentId, [node.id]);
-		} else {
-			roots.push(node.id);
-		}
-	}
-	return { roots, children };
-}
-
-export function childrenOf(idx: GraphIndex, id: string): string[] {
-	return idx.children.get(id) ?? [];
-}
-
-/** Ancestor ids from the top level down, not including the node itself. */
-export function ancestors(ws: Workspace, id: string): string[] {
-	const out: string[] = [];
-	const seen = new Set<string>([id]);
-	let parentId = ws.nodes[id]?.parentId;
-	while (parentId && ws.nodes[parentId] && !seen.has(parentId)) {
-		out.unshift(parentId);
-		seen.add(parentId);
-		parentId = ws.nodes[parentId]?.parentId;
-	}
-	return out;
-}
-
-export function isAncestor(
-	ws: Workspace,
-	ancestorId: string,
-	id: string,
-): boolean {
-	return ancestors(ws, id).includes(ancestorId);
-}
-
-/**
- * Nodes on the canvas: top-level nodes, plus the children of every visible expanded node.
- * Parents come before their children.
- */
-export function visibleNodes(
-	idx: GraphIndex,
-	expanded: ReadonlySet<string>,
-): string[] {
-	const out: string[] = [];
-	const visit = (id: string) => {
-		out.push(id);
-		if (expanded.has(id))
-			for (const child of childrenOf(idx, id)) visit(child);
+	const idx: GraphIndex = {
+		homes: new Map(),
+		kids: new Map(),
+		counted: new Map(),
+		out: new Map(),
+		into: new Map(),
+		level: new Map(),
 	};
-	for (const id of idx.roots) visit(id);
+	for (const node of Object.values(ws.nodes))
+		idx.level.set(node.id, levelOf(ws, node));
+	for (const link of Object.values(ws.links)) {
+		if (!ws.nodes[link.from] || !ws.nodes[link.to]) continue;
+		push(idx.out, link.from, link);
+		push(idx.into, link.to, link);
+		const rel = ws.relationships[link.relationshipId];
+		if (rel?.hides) {
+			push(idx.kids, link.from, link.to);
+			push(idx.homes, link.to, link.from);
+		}
+		if (rel?.counts) push(idx.counted, link.from, link.to);
+	}
+	return idx;
+}
+
+export function homesOf(idx: GraphIndex, id: string): string[] {
+	return idx.homes.get(id) ?? [];
+}
+
+export function kidsOf(idx: GraphIndex, id: string): string[] {
+	return idx.kids.get(id) ?? [];
+}
+
+function reach(map: Map<string, string[]>, id: string): Set<string> {
+	// A set can grow while it is read, which also guards against circles.
+	const out = new Set([id]);
+	for (const at of out) for (const next of map.get(at) ?? []) out.add(next);
 	return out;
 }
 
-/** The node itself if it is visible, otherwise its nearest visible ancestor. */
-export function representative(
-	ws: Workspace,
-	visible: ReadonlySet<string>,
+/** The node and everything inside it, each once. */
+export function inside(idx: GraphIndex, id: string): Set<string> {
+	return reach(idx.kids, id);
+}
+
+/** Everything the node is inside of, at any depth, without itself. */
+export function around(idx: GraphIndex, id: string): Set<string> {
+	const out = reach(idx.homes, id);
+	out.delete(id);
+	return out;
+}
+
+/** One way down to the node, from the top, without the node itself. */
+export function wayTo(idx: GraphIndex, id: string): string[] {
+	const out: string[] = [];
+	const seen = new Set([id]);
+	let at = homesOf(idx, id)[0];
+	while (at && !seen.has(at)) {
+		out.unshift(at);
+		seen.add(at);
+		at = homesOf(idx, at)[0];
+	}
+	return out;
+}
+
+/** What goes when a node is deleted: it, and what is inside it with no home left. */
+export function goesWith(
+	idx: GraphIndex,
 	id: string,
-): string | undefined {
-	let current: GraphNode | undefined = ws.nodes[id];
-	const seen = new Set<string>();
-	while (current && !seen.has(current.id)) {
-		if (visible.has(current.id)) return current.id;
-		seen.add(current.id);
-		current = current.parentId ? ws.nodes[current.parentId] : undefined;
+): { gone: Set<string>; kept: Set<string> } {
+	const all = inside(idx, id);
+	const gone = new Set([id]);
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const node of all)
+			if (
+				!gone.has(node) &&
+				homesOf(idx, node).every((h) => gone.has(h))
+			) {
+				gone.add(node);
+				grew = true;
+			}
 	}
-	return undefined;
+	return { gone, kept: new Set([...all].filter((n) => !gone.has(n))) };
 }
 
-/** A `requires` edge as drawn: one real link, or several rolled up between visible ancestors. */
-export interface VisibleEdge {
-	id: string;
-	from: string;
-	to: string;
-	linkIds: string[];
-	rolledUp: boolean;
-}
-
-export function edgeId(from: string, to: string): string {
-	return `${from}->${to}`;
-}
-
-export function visibleEdges(
-	ws: Workspace,
-	visible: ReadonlySet<string>,
-): VisibleEdge[] {
-	const byPair = new Map<string, VisibleEdge>();
-	for (const link of Object.values(ws.links)) {
-		const from = representative(ws, visible, link.from);
-		const to = representative(ws, visible, link.to);
-		if (!from || !to || from === to) continue;
-		const id = edgeId(from, to);
-		let edge = byPair.get(id);
-		if (!edge) {
-			edge = { id, from, to, linkIds: [], rolledUp: false };
-			byPair.set(id, edge);
-		}
-		edge.linkIds.push(link.id);
-		if (link.from !== from || link.to !== to) edge.rolledUp = true;
-	}
-	for (const edge of byPair.values())
-		if (edge.linkIds.length > 1) edge.rolledUp = true;
-	return [...byPair.values()];
-}
-
-/** The expanded set needed to show both ends of every given link. */
-export function revealLinks(
-	ws: Workspace,
-	expanded: ReadonlySet<string>,
-	linkIds: string[],
-): Set<string> {
-	const next = new Set(expanded);
-	for (const linkId of linkIds) {
-		const link = ws.links[linkId];
-		if (!link) continue;
-		for (const id of [
-			...ancestors(ws, link.from),
-			...ancestors(ws, link.to),
-		])
-			next.add(id);
-	}
-	return next;
-}
-
-/** A link is rough when either end has children it could be refined to. */
+/** A link is rough when either end contains something it could be refined to. */
 export function isRough(
 	idx: GraphIndex,
 	link: { from: string; to: string },
 ): boolean {
-	return (
-		childrenOf(idx, link.from).length > 0 ||
-		childrenOf(idx, link.to).length > 0
-	);
-}
-
-/** Ids of the drawn links that start or end at a node, or at anything inside it. */
-export function attachedEdges(
-	ws: Workspace,
-	edges: VisibleEdge[],
-	id: string,
-): Set<string> {
-	const within = (end: string) => end === id || isAncestor(ws, id, end);
-	return new Set(
-		edges.filter((e) => within(e.from) || within(e.to)).map((e) => e.id),
-	);
+	return kidsOf(idx, link.from).length > 0 || kidsOf(idx, link.to).length > 0;
 }
