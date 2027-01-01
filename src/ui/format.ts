@@ -1,3 +1,4 @@
+import type { Completion } from "../model/status";
 import type {
 	LinkState,
 	PropertyDef,
@@ -89,6 +90,17 @@ export const MOD =
 
 export function pct(n: number): string {
 	return `${Math.round(n)}%`;
+}
+
+/** "40%" of what is in a node is done. 100% only when all of it is. */
+export function donePct({ done, total }: Completion): string {
+	return `${Math.floor((100 * done) / total)}%`;
+}
+
+/** "2 started (40%)": what is in progress; undefined when nothing is. */
+export function startedText(c: Completion | undefined): string | undefined {
+	if (!c?.started) return undefined;
+	return `${c.started} started (${pct((100 * c.started) / c.total)})`;
 }
 
 /** "1 node" / "3 nodes". */

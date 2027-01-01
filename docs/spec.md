@@ -118,7 +118,7 @@ can't be deleted.
 
 - A type may mark one dropdown (single enum) property as its **status property**.
 - Each option of it counts as **not started**, **in progress** or **done**. Only done unblocks what depends on the
-  node; the other two differ in completion (0% and 50%). An option may have no meaning yet; the type editor warns
+  node, and only done counts as [done](#completion); in progress is counted as started. An option may have no meaning yet; the type editor warns
   about it.
 - A dropdown that becomes the status while nobody has named its options gets "Not started", "In progress" and "Done",
   each counting as what it says.
@@ -219,9 +219,12 @@ progress, worked out from the bottom up. The first row that fits decides:
 
 ### Completion
 
-- The mean of the distinct _bottom nodes_: those below the node with a measured status and no measured children
-  of their own. Done is 100%, in progress 50%, not started 0%. Each counts once, however many ways it is reached.
-- A node without any uses its own status. Without that there is nothing to measure, and nothing is shown.
+- Counted over the distinct _bottom nodes_: those below the node with a measured status and no measured children
+  of their own. Each counts once, however many ways it is reached.
+- **Done** is the share of them that are done: "40% done". What is in progress adds nothing to it, and it says 100%
+  only when all are done.
+- **Started** is the number and share that are in progress: "2 started (40%)". Left out when there are none.
+- A node without any shows neither: its own status says it.
 - Completion never decides blocking; progress does.
 
 ### Workability
@@ -478,7 +481,7 @@ Versions 1 and 2 had a parent on each node, and one kind of link. Files of both 
   is named after the type with the most nodes on it. Nodes without a type are in No level. After the upgrade the
   app opens the Levels tab once, so the user can correct this.
 - The old workspace is kept on the device, and can be exported from the workspace menu, until the user deletes it.
-- Blocking gives the same result for every node and link as before. So does progress. Completion and workability can differ, as [the means are different](#completion).
+- Blocking gives the same result for every node and link as before. So does progress. Completion and workability can differ, as [they are counted differently](#completion).
 
 ## Non-goals
 

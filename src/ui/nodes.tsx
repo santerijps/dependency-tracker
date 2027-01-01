@@ -197,6 +197,11 @@ export function CardNode({ id, data }: NodeProps) {
 						{view.done && <span class="done">{view.done}</span>}
 					</div>
 				)}
+				{view.started && (
+					<div class="card-line note">
+						<span>{view.started}</span>
+					</div>
+				)}
 				{(view.blocked || view.ready) && (
 					<div class="card-line">
 						{view.blocked && (

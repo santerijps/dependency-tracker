@@ -29,7 +29,7 @@ import {
 	useMap,
 	useStore,
 } from "../state/store";
-import { pct } from "./format";
+import { donePct, pct, startedText } from "./format";
 import { PropertyField } from "./fields";
 import { Icon } from "./icons";
 import { LinkPanel } from "./LinkPanel";
@@ -438,6 +438,8 @@ function NodeEditor({ id }: { id: string }) {
 	const types = nodeTypes(ws, node);
 	const status = statusType(ws, node);
 	const openKids = openInside(ws, idx, ev, id);
+	const completion = ev.completion.get(id);
+	const started = startedText(completion);
 	const kids = kidsOf(idx, id);
 	const edit = (
 		patch: { name?: string; description?: string },
@@ -554,9 +556,20 @@ function NodeEditor({ id }: { id: string }) {
 							open={ev.unfinished.get(id)}
 						/>
 						{ev.blocked.has(id) && <StatePill state="blocked" />}
-						{ev.completion.has(id) && (
-							<span class="pill">
-								{pct(ev.completion.get(id)!)} done
+						{completion && (
+							<span
+								class="pill"
+								title={`${completion.done} of ${completion.total} done`}
+							>
+								{donePct(completion)} done
+							</span>
+						)}
+						{started && (
+							<span
+								class="pill"
+								title={`${completion!.started} of ${completion!.total} in progress`}
+							>
+								{started}
 							</span>
 						)}
 						{ev.workability.has(id) && (

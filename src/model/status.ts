@@ -44,11 +44,18 @@ export interface Evaluation {
 	/** How finished each node is: met (done), warning (in progress), blocked (not started), unknown (no status). */
 	progress: Map<string, LinkState>;
 	/**
-	 * 0 to 100: the mean of the distinct bottom nodes below the node, those with
-	 * a status and nothing measured below them. Without any, its own status.
-	 * Nodes with nothing to measure are left out.
+	 * How many of the distinct bottom nodes below a node, those with a status and
+	 * nothing measured below them, are done and how many are in progress. Nodes
+	 * without any are left out.
 	 */
-	completion: Map<string, number>;
+	completion: Map<string, Completion>;
+}
+
+export interface Completion {
+	done: number;
+	/** In progress, so not counting those that are done. */
+	started: number;
+	total: number;
 }
 
 /** Progress as the rules name it. */
@@ -57,12 +64,6 @@ export const PROGRESS_OF: Record<LinkState, Progress> = {
 	warning: "partial",
 	blocked: "notDone",
 	unknown: "unknown",
-};
-
-const MEANING_COMPLETE: Record<StatusMeaning, number> = {
-	done: 100,
-	partial: 50,
-	notDone: 0,
 };
 
 const SEVERITY: Record<LinkState, number> = {
@@ -296,18 +297,20 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		bottoms.set(id, out);
 		return out;
 	};
-	const completion = new Map<string, number>();
+	const completion = new Map<string, Completion>();
 	const workability = new Map<string, number>();
-	const complete = (id: string) => {
-		const meaning = statusMeaning(ws, ws.nodes[id]!);
-		return meaning && MEANING_COMPLETE[meaning];
-	};
 	for (const id of Object.keys(ws.nodes)) {
 		const under = [...below(id)];
-		const value = under.length
-			? under.reduce((sum, b) => sum + complete(b)!, 0) / under.length
-			: complete(id);
-		if (value !== undefined) completion.set(id, value);
+		if (under.length) {
+			const count = (meaning: StatusMeaning) =>
+				under.filter((b) => statusMeaning(ws, ws.nodes[b]!) === meaning)
+					.length;
+			completion.set(id, {
+				done: count("done"),
+				started: count("partial"),
+				total: under.length,
+			});
+		}
 
 		// Finished work is no longer there to be worked on, blocked or not.
 		if (satisfies(id) === "met") continue;

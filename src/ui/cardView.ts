@@ -10,7 +10,7 @@ import {
 } from "../model/schema";
 import type { GraphNode, Workspace } from "../model/types";
 import { derive } from "../state/store";
-import { formatValue, pct, plural } from "./format";
+import { donePct, formatValue, plural, startedText } from "./format";
 
 /** What a card says, worked out before it is drawn so that the layout knows its height. */
 export interface CardView {
@@ -26,6 +26,8 @@ export interface CardView {
 	button?: { text: string; label: string; open: boolean };
 	hasStatus: boolean;
 	done?: string;
+	/** "2 started (40%)" */
+	started?: string;
 	blocked: boolean;
 	/** "1 of 3 ready" */
 	ready?: string;
@@ -120,11 +122,11 @@ export function cardView(
 
 	const hasStatus = !!statusType(ws, node) && !!statusValue(ws, node);
 	const completion = ev.completion.get(id);
-	// A node's own status already says it.
+	const started = startedText(completion);
 	const done =
-		completion !== undefined && idx.counted.get(id)?.length
+		completion !== undefined
 			? // Beside "Done · 4 open" there is no room for the word.
-				`${pct(completion)}${ev.unfinished.has(id) ? "" : " done"}`
+				`${donePct(completion)}${ev.unfinished.has(id) ? "" : " done"}`
 			: undefined;
 	const blocked = ev.blocked.has(id);
 	const count = ev.readiness.get(id);
@@ -141,7 +143,10 @@ export function cardView(
 
 	const rows = cardRows(ws, node);
 	const lines =
-		Number(blocked || !!ready) + Number(insideBlocked > 0) + notes.length;
+		Number(!!started) +
+		Number(blocked || !!ready) +
+		Number(insideBlocked > 0) +
+		notes.length;
 	return {
 		name,
 		nameLines,
@@ -151,6 +156,7 @@ export function cardView(
 		button,
 		hasStatus,
 		done,
+		started,
 		blocked,
 		ready,
 		allReady: !!count && count.met === count.total,

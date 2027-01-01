@@ -776,6 +776,9 @@ const FLOWS = {
 	async status(t) {
 		await t.sample();
 		await t.sees("2 blocked", t.page.locator(".foot"));
+		// What is in progress is started, not partly done.
+		await t.sees("0% done", t.node("Web shop"));
+		await t.sees("1 started (20%)", t.node("Web shop"));
 		await t.select("Identity service");
 		await t.panel.getByLabel("Status").selectOption({ index: 0 });
 		await t.sees("3 blocked", t.page.locator(".foot"));
@@ -783,6 +786,11 @@ const FLOWS = {
 		await t.goTo("Checkout");
 		await t.sees("Can’t be Done until", t.panel);
 		await t.shot("done-greyed-out");
+		await t.goTo("Guest checkout");
+		await t.panel.getByLabel("Status").selectOption({ label: "Done" });
+		await t.goTo("Checkout");
+		await t.sees("50% done", t.panel);
+		await t.shot("half-done");
 	},
 
 	async rules(t) {
