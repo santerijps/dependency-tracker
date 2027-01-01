@@ -4,7 +4,7 @@ A visual graph of nested parts and their dependencies. Model any system as nodes
 `has` (parent → child) and `requires` (dependent → dependency), and see what is blocked and
 why, down to the exact link.
 
-- Spec: [docs/spec.md](docs/spec.md)
+- Spec: [docs/spec.md](docs/spec.md), and the proposed [v2](docs/spec-v2.md)
 - Designs: [docs/design/index.html](docs/design/index.html)
 - User flows and how to verify them: [VERIFY.md](VERIFY.md)
 

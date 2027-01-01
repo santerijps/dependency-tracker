@@ -1,6 +1,6 @@
 # Dependency Tracker — v1 spec
 
-Status: approved 2026-12-21.
+Status: approved 2026-12-21. A proposed successor is in [spec-v2.md](spec-v2.md).
 
 ## Problem
 
