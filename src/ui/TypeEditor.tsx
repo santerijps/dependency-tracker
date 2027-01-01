@@ -26,7 +26,7 @@ import type {
 	StatusMeaning,
 } from "../model/types";
 import { levelName, setTypeLevel } from "../model/levels";
-import { commit, getState, useStore } from "../state/store";
+import { commit, derive, getState, useStore } from "../state/store";
 import { MEANING_LABEL } from "./fields";
 import { ListAndBody } from "./ListAndBody";
 import { Icon } from "./icons";
@@ -501,8 +501,9 @@ function TypeBody({ type }: { type: NodeType }) {
 	}, [focusId]);
 	const nodes = nodesOfType(ws, type.id);
 	const without = Object.keys(ws.nodes).length - nodes.length;
+	const { seen } = derive(ws).ev;
 	const flagged = nodes.filter(
-		(n) => Object.keys(nodeIssues(ws, n)).length > 0,
+		(n) => Object.keys(nodeIssues(seen, seen.nodes[n.id] ?? n)).length > 0,
 	).length;
 	return (
 		<div class="tb">

@@ -46,7 +46,7 @@ import {
 	pathLabel,
 	StatePill,
 } from "./panelParts";
-import { openInside, statusLimits } from "./statusLimits";
+import { statusLimits } from "./statusLimits";
 import { EndpointTitle, SpecSections } from "./SpecView";
 import { TypeChip } from "./TypeChip";
 
@@ -62,7 +62,12 @@ function TypesField({ ws, node }: { ws: Workspace; node: GraphNode }) {
 		const after = next.nodes[node.id];
 		const from = statusType(next, after);
 		commit(next);
-		if (statusOption(ws, node) && from && from.id !== status?.id)
+		const { seen } = derive(ws).ev;
+		if (
+			statusOption(seen, seen.nodes[node.id] ?? node) &&
+			from &&
+			from.id !== status?.id
+		)
 			showToast(
 				`${message ? `${message} ` : ""}Its status now comes from ${from.name || "Untitled type"}.`,
 				UNDO,
@@ -172,19 +177,20 @@ function TypesField({ ws, node }: { ws: Workspace; node: GraphNode }) {
 
 /** The form for the properties that one of the node's types gives it. */
 function TypeFields({
-	node,
+	ev,
+	id,
 	type,
 	status,
 	heading,
-	openKids,
 }: {
-	node: GraphNode;
+	ev: Evaluation;
+	id: string;
 	type: NodeType;
 	/** The type whose status counts. */
 	status: NodeType | undefined;
 	heading: boolean;
-	openKids: string[];
 }) {
+	const values = ev.seen.nodes[id]?.values ?? {};
 	const label = type.name || "Untitled type";
 	return (
 		<>
@@ -200,15 +206,11 @@ function TypeFields({
 				return (
 					<PropertyField
 						key={p.id}
-						uid={`v-${node.id}-${p.id}`}
+						uid={`v-${id}-${p.id}`}
 						prop={p}
-						value={node.values[p.id]}
+						value={values[p.id]}
 						isStatus={isStatus}
-						statusLimits={
-							isStatus
-								? statusLimits(p, node.values[p.id], openKids)
-								: undefined
-						}
+						statusLimits={statusLimits(ev, id, p)}
 						hint={
 							isOwnStatus && !isStatus
 								? `Not the node’s status: ${status?.name || "Untitled type"} comes first.`
@@ -216,8 +218,8 @@ function TypeFields({
 						}
 						onCommit={(v) =>
 							commit(
-								setValue(getState().ws, node.id, p.id, v),
-								`val:${node.id}:${p.id}`,
+								setValue(getState().ws, id, p.id, v),
+								`val:${id}:${p.id}`,
 							)
 						}
 					/>
@@ -440,7 +442,6 @@ function NodeEditor({ id }: { id: string }) {
 	if (!node) return null;
 	const types = nodeTypes(ws, node);
 	const status = statusType(ws, node);
-	const openKids = openInside(ws, idx, ev, id);
 	const completion = ev.completion.get(id);
 	const kids = kidsOf(idx, id);
 	const edit = (
@@ -552,11 +553,7 @@ function NodeEditor({ id }: { id: string }) {
 					<TypesField ws={ws} node={node} />
 					<Homes ws={ws} idx={idx} id={id} />
 					<div class="facts">
-						<StatusPill
-							ws={ws}
-							node={node}
-							open={ev.unfinished.get(id)}
-						/>
+						<StatusPill ws={ev.seen} node={ev.seen.nodes[id]!} />
 						{ev.blocked.has(id) && <StatePill state="blocked" />}
 						{ev.workability.has(id) && (
 							<span class="pill">
@@ -587,11 +584,11 @@ function NodeEditor({ id }: { id: string }) {
 					{types.map((type) => (
 						<TypeFields
 							key={type.id}
-							node={node}
+							ev={ev}
+							id={id}
 							type={type}
 							status={status}
 							heading={types.length > 1}
-							openKids={openKids}
 						/>
 					))}
 					<Links ws={ws} idx={idx} ev={ev} id={id} />

@@ -21,7 +21,7 @@ export function NodePicker({
 	why: (id: string) => string | undefined;
 	onPick: (id: string) => void;
 }) {
-	const { ws, idx } = useDerived();
+	const { ws, idx, ev } = useDerived();
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState(0);
@@ -34,7 +34,7 @@ export function NodePicker({
 	const hits = useMemo(() => {
 		if (!open) return [];
 		const ids = query.trim()
-			? searchNodes(ws, query).map((h) => h.id)
+			? searchNodes(ev.seen, query).map((h) => h.id)
 			: Object.values(ws.nodes)
 					.sort((a, b) => a.name.localeCompare(b.name))
 					.map((n) => n.id);

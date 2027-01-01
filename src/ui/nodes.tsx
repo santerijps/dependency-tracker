@@ -15,39 +15,15 @@ import { meaningClass } from "./format";
 import { Icon } from "./icons";
 import { TypeChip } from "./TypeChip";
 
-/** Shown after the status when a node marked done has something unfinished in it. */
-export function openSuffix(open: number | undefined): string {
-	return open ? ` · ${open} open` : "";
-}
-
-export function StatusPill({
-	ws,
-	node,
-	open,
-}: {
-	ws: Workspace;
-	node: GraphNode;
-	/** What keeps a node marked done from being done: it counts as in progress. */
-	open?: string[];
-}) {
+export function StatusPill({ ws, node }: { ws: Workspace; node: GraphNode }) {
 	const option = statusOption(ws, node);
 	if (!option) return null;
-	const cls = open?.length ? "warn" : meaningClass(option.meaning);
+	const cls = meaningClass(option.meaning);
 	return (
-		<span
-			class={`pill ${cls}`}
-			title={
-				open?.length
-					? `Marked ${option.label}, but ${open.length} of what counts towards it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as in progress`
-					: undefined
-			}
-		>
+		<span class={`pill ${cls}`}>
 			{cls === "met" && <Icon name="ok" />}
 			{cls === "warn" && <Icon name="warn" />}
 			<span class="pill-text">{option.label}</span>
-			{open?.length ? (
-				<span class="pill-open">{openSuffix(open.length)}</span>
-			) : null}
 		</span>
 	);
 }
@@ -143,11 +119,10 @@ export interface CardData extends Record<string, unknown> {
 }
 
 export function CardNode({ id, data }: NodeProps) {
-	const ws = useStore((s) => s.ws);
+	const ws = useStore((s) => derive(s.ws).ev.seen);
 	const node = ws.nodes[id];
 	if (!node) return null;
 	const { view } = data as CardData;
-	const { ev } = derive(ws);
 	const { button } = view;
 	return (
 		<>
@@ -190,11 +165,7 @@ export function CardNode({ id, data }: NodeProps) {
 				</b>
 				{view.hasStatus && (
 					<div class="card-status">
-						<StatusPill
-							ws={ws}
-							node={node}
-							open={ev.unfinished.get(id)}
-						/>
+						<StatusPill ws={ws} node={node} />
 					</div>
 				)}
 				{view.done && (

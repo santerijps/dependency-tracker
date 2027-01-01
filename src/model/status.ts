@@ -17,6 +17,13 @@ export type Decision =
 	| { by: "link" | "relationship"; hit: number };
 
 export interface Evaluation {
+	/**
+	 * The workspace as it is shown and as rules see it: nodes whose status
+	 * follows their children have that status among their values. Never save it.
+	 */
+	seen: Workspace;
+	/** Nodes whose status follows their children. */
+	follows: Set<string>;
 	/** State of every link that can block. */
 	links: Map<string, LinkState>;
 	decided: Map<string, Decision>;
@@ -36,11 +43,6 @@ export interface Evaluation {
 	blockedInside: Map<string, number>;
 	/** Links that are part of a circle of links that can block. */
 	cyclic: Set<string>;
-	/**
-	 * Nodes whose status says done but with unfinished nodes that count towards
-	 * them, and those. Such a node counts as in progress.
-	 */
-	unfinished: Map<string, string[]>;
 	/** How finished each node is: met (done), warning (in progress), blocked (not started), unknown (no status). */
 	progress: Map<string, LinkState>;
 	/**
@@ -262,38 +264,87 @@ export function blockers(
 	};
 }
 
-export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
+/**
+ * The options that can stand for children that are all done, all not started or
+ * anything between, best first. A type may have no option for one of them; the
+ * next best never claims more than is true while there is one that doesn't.
+ */
+const STANDS_FOR: Record<StatusMeaning, StatusMeaning[]> = {
+	done: ["done", "partial", "notDone"],
+	partial: ["partial", "notDone"],
+	notDone: ["notDone", "partial"],
+};
+
+/**
+ * Gives every node with a status property the status that its children add up
+ * to, from the bottom up, when any of them has a status. Children without a
+ * status property are looked through; those with no status don't count.
+ */
+function followChildren(
+	ws: Workspace,
+	idx: GraphIndex,
+): { seen: Workspace; follows: Set<string> } {
+	const nodes = { ...ws.nodes };
+	const follows = new Set<string>();
+	const found = new Map<string, ReadonlySet<StatusMeaning>>();
+	/** What the node tells its parents: its own status, or those nearest below it. */
+	const meanings = (id: string): ReadonlySet<StatusMeaning> => {
+		const cached = found.get(id);
+		if (cached) return cached;
+		found.set(id, new Set()); // guards against circles
+		const below = new Set<StatusMeaning>();
+		for (const kid of idx.counted.get(id) ?? [])
+			for (const m of meanings(kid)) below.add(m);
+		const node = ws.nodes[id];
+		const type = node && statusType(ws, node);
+		const propId = type?.statusPropertyId;
+		const options =
+			type?.properties.find((p) => p.id === propId)?.options ?? [];
+		if (node && propId && below.size && options.some((o) => o.meaning)) {
+			const sum = below.size > 1 ? "partial" : [...below][0]!;
+			const meaning = STANDS_FOR[sum].find((m) =>
+				options.some((o) => o.meaning === m),
+			);
+			const fits = options.filter(
+				(o) => meaning && o.meaning === meaning,
+			);
+			// Of several that fit, such as "In progress" and "In review", the user's choice stays.
+			const option =
+				fits.find((o) => o.id === node.values[propId]) ?? fits[0];
+			follows.add(id);
+			if (option?.id !== node.values[propId]) {
+				const values = { ...node.values };
+				if (option) values[propId] = option.id;
+				else delete values[propId];
+				nodes[id] = { ...node, values };
+			}
+		}
+		const own = nodes[id] && statusMeaning(ws, nodes[id]);
+		const out = own ? new Set([own]) : below;
+		found.set(id, out);
+		return out;
+	};
+	for (const id of Object.keys(ws.nodes)) meanings(id);
+	return { seen: { ...ws, nodes }, follows };
+}
+
+export function evaluate(stored: Workspace, idx: GraphIndex): Evaluation {
+	const { seen: ws, follows } = followChildren(stored, idx);
 	const cyclic = cyclicLinks(ws);
 	const counted = (id: string) => idx.counted.get(id) ?? [];
 
-	// How finished each node is. A node can only be done when what counts towards
-	// it is: one marked done with unfinished parts counts as in progress. Parts
-	// with no status at all don't hold it back.
+	// How finished each node is: its status, or else the worst of its children.
 	const satisfaction = new Map<string, LinkState>();
-	const unfinished = new Map<string, string[]>();
 	const satisfies = (id: string): LinkState => {
 		const cached = satisfaction.get(id);
 		if (cached) return cached;
 		satisfaction.set(id, "unknown"); // guards against circles
 		const node = ws.nodes[id];
-		const kids = counted(id);
-		const kidStates = kids.map(satisfies);
-		let state: LinkState = "unknown";
 		const meaning = node && statusMeaning(ws, node);
-		if (meaning) {
-			state = MEANING_STATE[meaning];
-			if (meaning === "done") {
-				const open = kids.filter(
-					(_, i) =>
-						kidStates[i] === "warning" ||
-						kidStates[i] === "blocked",
-				);
-				if (open.length) {
-					unfinished.set(id, open);
-					state = "warning";
-				}
-			}
-		} else if (kids.length) state = worst(kidStates);
+		const kids = counted(id);
+		let state: LinkState = "unknown";
+		if (meaning) state = MEANING_STATE[meaning];
+		else if (kids.length) state = worst(kids.map(satisfies));
 		satisfaction.set(id, state);
 		return state;
 	};
@@ -404,6 +455,8 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	}
 
 	return {
+		seen: ws,
+		follows,
 		completion,
 		parts: new Map([...bottoms].filter(([, b]) => b.size)),
 		links,
@@ -413,7 +466,6 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		readiness,
 		blockedInside,
 		cyclic,
-		unfinished,
 		progress: satisfaction,
 	};
 }

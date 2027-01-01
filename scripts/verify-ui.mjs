@@ -784,13 +784,55 @@ const FLOWS = {
 		await t.sees("3 blocked", t.page.locator(".foot"));
 		await t.shot("blocks-dependents");
 		await t.goTo("Checkout");
-		await t.sees("Can’t be Done until", t.panel);
-		await t.shot("done-greyed-out");
+		// Neither of its stories is started.
+		await t.sees("Follows the statuses of what is in it", t.panel);
+		await t.sees("Planned", t.panel.locator(".facts"));
+		await t.count(
+			t.panel.locator("select:disabled", { hasText: "Planned" }),
+			1,
+			"status that can't be changed",
+		);
+		await t.shot("follows-children");
 		await t.goTo("Guest checkout");
 		await t.panel.getByLabel("Status").selectOption({ label: "Done" });
 		await t.goTo("Checkout");
 		await t.sees("1 done (50%)", t.panel);
+		await t.sees("In progress", t.panel.locator(".facts"));
 		await t.shot("half-done");
+		await t.goTo("Pay with card");
+		await t.panel.getByLabel("Status").selectOption({ label: "Done" });
+		await t.goTo("Checkout");
+		await t.sees("Done", t.panel.locator(".facts"));
+		await t.sees("Done", t.node("Checkout").locator(".card-status"));
+		await t.sees("In progress", t.node("Web shop").locator(".card-status"));
+		await t.shot("all-done");
+		// A choice remains between options that say the same.
+		await t.goTo("Payments API");
+		await t.button("Add inside").click();
+		await t.panel.getByLabel("Name").fill("Refunds");
+		await t.panel.locator("#node-type").selectOption({ label: "Story" });
+		await t.panel.getByLabel("Status").selectOption({ label: "Doing" });
+		await t.goTo("Payments API");
+		const status = t.panel.getByLabel("Status");
+		await status.selectOption({ label: "In review" });
+		await t.sees("In review", t.panel.locator(".facts"));
+		await t.count(
+			status.locator("option:disabled", { hasText: "Done" }),
+			1,
+			"option that doesn't fit",
+		);
+		await t.shot("choice-that-fits");
+		// Without children that have a status, its own is back.
+		await t.goTo("Refunds");
+		await t.button("Delete node").click();
+		await t.goTo("Payments API");
+		await t.count(
+			t.panel.locator("select option:disabled", { hasText: "Done" }),
+			0,
+			"option that can't be chosen",
+		);
+		await status.selectOption({ label: "Done" });
+		await t.sees("Done", t.panel.locator(".facts"));
 	},
 
 	async progress(t) {

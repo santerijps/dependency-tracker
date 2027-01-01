@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkWorkspaceFile } from "../src/model/check";
 import { parseWorkspaceFile } from "../src/model/file";
-import { indexGraph, homesOf } from "../src/model/graph";
+import { homesOf, indexGraph, inside } from "../src/model/graph";
 import { evaluate } from "../src/model/status";
 import type { Workspace } from "../src/model/types";
 import { type OldWorkspace, upgradeWorkspace } from "../src/model/upgrade";
@@ -18,10 +18,18 @@ describe("files of version 1", () => {
 		test(`${name}: the same links and nodes are blocked`, () => {
 			expect(Object.fromEntries(ev.links)).toEqual(before.links as never);
 			expect([...ev.blocked].sort()).toEqual(before.blocked);
-			expect(Object.fromEntries(ev.progress)).toEqual(
-				before.progress as never,
+			// A status that follows the children is newer than version 1, and
+			// can change the progress of every node above it.
+			const idx = indexGraph(ws);
+			const asBefore = Object.entries(before.progress).filter(
+				([id]) => ![...inside(idx, id)].some((n) => ev.follows.has(n)),
 			);
-			expect(Object.fromEntries(ev.readiness)).toEqual(
+			expect(asBefore.length).toBeGreaterThan(5);
+			expect(asBefore.map(([id]) => [id, ev.progress.get(id)])).toEqual(
+				asBefore as never,
+			);
+			// More nodes have a status now, so more of those that need them show this.
+			expect(Object.fromEntries(ev.readiness)).toMatchObject(
 				before.ready as never,
 			);
 			expect(Object.fromEntries(ev.blockedInside)).toEqual(

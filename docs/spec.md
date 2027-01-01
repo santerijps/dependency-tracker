@@ -131,6 +131,29 @@ can't be deleted.
 - A node **has a status** when that property's selected option has a meaning. A node whose types have no
   status property, an empty status and an option without a meaning all count as no status.
 
+#### A status that follows the children
+
+A node with a status property gets its status from its children when at least one of them has a status. The
+children are the nodes linked by a relationship that counts, such as `contains`.
+
+| Children that have a status | The node's status |
+| --------------------------- | ----------------- |
+| All done                    | done              |
+| All not started             | not started       |
+| Anything else               | in progress       |
+
+- It works from the bottom up, so a child's own status may follow its children in turn. A child without a status
+  property is looked through: the nearest nodes below it that have a status count instead.
+- Children with no status don't count, so an empty one doesn't hold the node back.
+- The node gets the first option with that meaning. When its own value already has that meaning, it stays, so the
+  user can still choose between "In progress" and "In review". The form greys out the other options and says why.
+- A type may lack an option with that meaning. In progress and not started then stand in for each other, and for
+  done. Done never stands in for them: with only done options, the status is empty. A status property whose options have no
+  meaning at all doesn't follow.
+- It is the node's status everywhere: on the map, in the peek, in search, in rules and for blocking.
+- It is never saved. The node's own value stays in the workspace and in exports, and counts again when no child
+  has a status.
+
 ## Blocking
 
 ### The state of a link
@@ -198,23 +221,19 @@ A relationship that can block, and each of its links, can have an ordered list o
 “Children” here are the nodes linked by a relationship that counts, such as `contains`. Every node has one
 progress, worked out from the bottom up. The first row that fits decides:
 
-| Node                                                      | Progress    |
-| --------------------------------------------------------- | ----------- |
-| Status is not started                                     | not started |
-| Status is in progress                                     | in progress |
-| Status is done, and a child is in progress or not started | in progress |
-| Status is done otherwise                                  | done        |
-| No status, and a child is not started                     | not started |
-| No status, and a child is in progress                     | in progress |
-| No status, and a child is unknown                         | unknown     |
-| No status, and every child is done                        | done        |
-| No status and no children                                 | unknown     |
+| Node                                  | Progress    |
+| ------------------------------------- | ----------- |
+| Status is not started                 | not started |
+| Status is in progress                 | in progress |
+| Status is done                        | done        |
+| No status, and a child is not started | not started |
+| No status, and a child is in progress | in progress |
+| No status, and a child is unknown     | unknown     |
+| No status, and every child is done    | done        |
+| No status and no children             | unknown     |
 
-- So a node's own status wins over its children, except that it can't be done before they are. Unknown
-  children don't hold it back.
-- A node marked done with unfinished children shows its status as a warning with their number
-  ("Done · 2 open"). The form greys out done options while children are unfinished.
-- Finishing all children doesn't finish a node that has a status of its own.
+- The status is the one that [follows the children](#a-status-that-follows-the-children) where it does, so a node
+  can't be done before they are, and is done once they are.
 - What a node depends on never changes its progress: a blocked node can still be marked done.
 
 ### Completion
@@ -487,7 +506,7 @@ Versions 1 and 2 had a parent on each node, and one kind of link. Files of both 
   is named after the type with the most nodes on it. Nodes without a type are in No level. After the upgrade the
   app opens the Levels tab once, so the user can correct this.
 - The old workspace is kept on the device, and can be exported from the workspace menu, until the user deletes it.
-- Blocking gives the same result for every node and link as before. So does progress. Completion and workability can differ, as [they are counted differently](#completion).
+- Blocking and progress give the same result as before, except where a [status follows the children](#a-status-that-follows-the-children). Completion and workability can differ, as [they are counted differently](#completion).
 
 ## Non-goals
 

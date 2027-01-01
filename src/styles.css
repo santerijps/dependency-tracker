@@ -900,15 +900,6 @@ button {
 }
 
 .pill > .icon,
-.pill-open {
-	flex: none;
-	white-space: pre;
-}
-
-.pill-open {
-	margin-left: -5px;
-}
-
 .pill .icon {
 	width: 13px;
 	height: 13px;
@@ -2152,10 +2143,6 @@ select.input {
 .hint-t {
 	color: var(--mut);
 	font-size: 12.5px;
-}
-
-.hint-t.warn-t {
-	color: var(--warn);
 }
 
 .checks {

@@ -130,9 +130,10 @@ export function LevelsTab({ upgraded }: { upgraded?: boolean }) {
 						<b>This workspace is from the previous version.</b> What
 						was inside a node is now drawn below it, in rows called
 						levels. These levels are a suggestion from how deep your
-						nodes were: rename, reorder or change them here. Nothing
-						is blocked that wasn’t before, and the old copy can be
-						exported from the workspace menu.
+						nodes were: rename, reorder or change them here. A
+						node’s status now follows what is in it, which can
+						change what is blocked. The old copy can be exported
+						from the workspace menu.
 					</div>
 				</div>
 			)}

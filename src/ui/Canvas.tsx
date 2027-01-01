@@ -225,7 +225,7 @@ export function Canvas() {
 		const views = new Map<string, CardView>();
 		if (!asking)
 			for (const n of shown.nodes)
-				views.set(n.id, cardView(ws, shown, n));
+				views.set(n.id, cardView(ws, shown, n.id));
 		const input: LayoutInput = {
 			cards: asking
 				? []
