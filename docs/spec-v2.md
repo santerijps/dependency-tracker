@@ -1,6 +1,6 @@
 # Dependency Tracker — v2 spec
 
-Status: proposed 2027-01-01, not built. Until it is, [spec.md](spec.md) describes the app.
+Status: approved 2027-01-01. Milestone 1, the [prototype](../prototype/README.md), is built; the app is not. Until it is, [spec.md](spec.md) describes the app.
 
 Mock-ups: <https://claude.ai/artifact/VZa21mN19RL4iW6GtgGf6a> (private to the owner). Where they differ
 from this text, the text wins.
@@ -320,15 +320,27 @@ Each milestone follows [VERIFY.md](../VERIFY.md). 2 and 3 ship together, as v1's
 - Keeping the nested view as an option.
 - v1's non-goals, except several parents and other kinds of links.
 
-## To confirm
+## Results of milestone 1
 
-These weren't discussed. The text above assumes the first column.
+Measured with the prototype in Chromium at 1440 × 900, with 205 nodes shown out of 2,000:
 
-| Assumed                                                   | Alternative                                                     |
-| --------------------------------------------------------- | --------------------------------------------------------------- |
-| Completion counts bottom nodes, so old percentages change | Keep the mean of the children, and let shared nodes count twice |
-| The nested view goes away                                 | Keep both, and maintain two layouts                             |
-| Nodes without a level get a last row of their own         | Draw them beside what they are linked to, as in the mock-up     |
-| Lines to homes are hidden above three homes               | Another number, or always draw them                             |
-| The app asks before drawing more than 300 nodes           | Another number, settled by milestone 1                          |
-| A node is filtered by its main type only                  | By any of its types                                             |
+| Question                                 | Result                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------ |
+| Redrawn within half a second?            | Yes: about 50 ms, and about 120 ms on a processor slowed down four times |
+| One row per level, as in the mock-ups?   | No: the map gets 14,600 px wide, and fits the screen only at 10% zoom    |
+| Rows wrapped to the shape of the screen? | Yes: names can be read with the whole map in view                        |
+| All dependency lines at once?            | No: even at 45 nodes, the 93 blocking ones alone can't be told apart     |
+| Dependency lines of one node at a time?  | Yes, in our own look at the screenshots. **For the user to confirm.**    |
+
+The data is made up, and probably more tangled than a real system. Times are with the default lines; drawing all
+1,628 takes about 80 ms and 350 ms. The prototype leaves out the strips for hidden levels, ×N on lines, the limit of
+three homes, views and a search for nodes.
+
+Proposed changes to _The map_, once confirmed:
+
+- A level with many nodes wraps into several lines of cards, as wide as suits the screen.
+- Lines run between cards, never behind one. Selecting a node moves nothing.
+- With more than 30 dependency lines, the map draws only the lines to homes. Cards still say what is blocked, and
+  selecting a node draws its own lines. A menu, _Lines_, can draw more.
+- Zoomed out, a card is only its name, larger, and tinted when something in it is blocked.
+- A link between two nodes inside the same shown node draws no line, also when one of them has other homes.
