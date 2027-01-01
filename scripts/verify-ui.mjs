@@ -504,7 +504,23 @@ const FLOWS = {
 			"link of another relationship",
 		);
 		await t.shot("relates");
-		await t.button("Link", false).first().click();
+		// The relationship is chosen by its number, or in the list.
+		const kind = t.page.getByLabel("Relationship of the new link");
+		await t.page.keyboard.press("Escape");
+		await t.page.keyboard.press("l");
+		expect(
+			(await kind.inputValue()) === "relates-to",
+			"the relationship used last",
+		);
+		await t.page.keyboard.press("2");
+		await t.select("Payments API");
+		await t.page.keyboard.press("1");
+		await t.shot("link-as");
+		await t.select("Identity service");
+		await t.sees("Link · hides when closed", t.panel);
+		await t.button("Delete link").click();
+		await t.page.keyboard.press("l");
+		await kind.selectOption("relates-to");
 		await t.page.keyboard.press("Escape");
 		await t.gone(t.page.locator(".hint"), "link mode after Esc");
 		await t.page.keyboard.press("Escape");
@@ -537,7 +553,7 @@ const FLOWS = {
 		await t.sample();
 		// From something inside Web shop, so the line is moved up.
 		await t.clickLine("Pay with card depends on Payments API");
-		await t.sees("In progress (not done)", t.panel);
+		await t.sees("Payments API is In progress.", t.panel);
 		await t.shot("moved-up");
 		await t.button("Show both ends").click();
 		await t.count(t.node("Pay with card"), 1, "revealed node");
@@ -709,8 +725,21 @@ const FLOWS = {
 		}
 		await t.shot("every-kind");
 		await t.page.getByLabel("A enum is the status").click();
+		for (const [i, text] of [
+			"Not started",
+			"In progress",
+			"Done",
+		].entries()) {
+			const field = t.page.getByLabel(`Option ${i + 1}`, { exact: true });
+			expect((await field.inputValue()) === text, `option “${text}”`);
+			const as = t.page.getByLabel(`${text} counts as`);
+			expect(
+				(await as.locator("option:checked").textContent()) === text,
+				`“${text}” to count as that`,
+			);
+		}
 		await t.button("Add option").click();
-		await t.page.keyboard.type("Done");
+		await t.page.keyboard.type("Closed");
 		await t.shot("status-options");
 		await t.page.getByLabel("Add to new nodes").check();
 		await t.shot("default-type");
@@ -747,6 +776,9 @@ const FLOWS = {
 	async status(t) {
 		await t.sample();
 		await t.sees("2 blocked", t.page.locator(".foot"));
+		// What is in progress is started, not partly done.
+		await t.sees("0 done (0%)", t.node("Web shop"));
+		await t.sees("1 started (20%)", t.node("Web shop"));
 		await t.select("Identity service");
 		await t.panel.getByLabel("Status").selectOption({ index: 0 });
 		await t.sees("3 blocked", t.page.locator(".foot"));
@@ -754,6 +786,57 @@ const FLOWS = {
 		await t.goTo("Checkout");
 		await t.sees("Can’t be Done until", t.panel);
 		await t.shot("done-greyed-out");
+		await t.goTo("Guest checkout");
+		await t.panel.getByLabel("Status").selectOption({ label: "Done" });
+		await t.goTo("Checkout");
+		await t.sees("1 done (50%)", t.panel);
+		await t.shot("half-done");
+	},
+
+	async progress(t) {
+		await t.sample();
+		const row = (name) => t.panel.locator(".parts li", { hasText: name });
+		// From the figures on a card.
+		await t.node("Web shop").locator(".figures").click();
+		await t.sees("0 of 5 done", t.panel);
+		await t.count(t.panel.locator(".parts li"), 5, "nodes that count");
+		await t.sees("Waits for Payments API", row("Pay with card"));
+		await t.shot("list");
+		await t.button("Blocked 1").click();
+		await t.count(t.panel.locator(".parts li"), 1, "blocked nodes");
+		// The list stays while its nodes are visited.
+		await row("Pay with card").locator(".part").click();
+		await t.inView("Pay with card");
+		await t.sees("0 of 5 done", t.panel);
+		await t.shot("visiting");
+		await t.button("All 5").click();
+		await t.page.getByLabel("Find in the list").fill("search");
+		await t.count(
+			t.panel.locator(".parts li"),
+			3,
+			"nodes in Product search",
+		);
+		await t.shot("found");
+		await t.page.getByLabel("Find in the list").fill("nothing like it");
+		await t.sees("Nothing matches", t.panel);
+		await t.page.getByLabel("Find in the list").fill("");
+		await row("Guest checkout").locator(".part").click();
+		await t.settle();
+		await t.button("Open its details").click();
+		await t.panel.getByLabel("Status").selectOption({ label: "Done" });
+		// And from the side panel.
+		await t.goTo("Checkout");
+		await t.panel.locator(".progress-btn").click();
+		await t.sees("1 of 2 done", t.panel);
+		await t.shot("half-done");
+		await t.button("Back to Checkout").click();
+		await t.panel.getByLabel("Name").waitFor();
+		// In link mode, all of the card chooses the node.
+		await t.page.keyboard.press("Escape");
+		await t.page.keyboard.press("l");
+		await t.node("Checkout").locator(".figures").click();
+		await t.sees("Checkout", t.page.locator(".hint"));
+		await t.page.keyboard.press("Escape");
 	},
 
 	async rules(t) {
@@ -781,7 +864,7 @@ const FLOWS = {
 			.getByLabel("What to check")
 			.last()
 			.selectOption({ label: "Progress" });
-		await nested.getByLabel("Partly done").check();
+		await nested.getByLabel("In progress").last().check();
 		await rule.scrollIntoViewIfNeeded();
 		await t.shot("nested-group");
 		await t.button("Delete rule 3").click();
@@ -807,13 +890,138 @@ const FLOWS = {
 		await t.dialog.getByRole("combobox").fill("pay");
 		await t.shot("results");
 		await t.dialog.getByRole("combobox").fill("no such thing");
-		await t.sees("No node matches");
+		await t.sees("No node or command matches");
 		await t.shot("no-results");
 		await t.dialog.getByRole("combobox").fill("guest");
 		await t.page.keyboard.press("Enter");
 		await t.count(t.node("Guest checkout"), 1, "found hidden node");
 		await t.inView("Guest checkout");
 		await t.shot("found");
+	},
+
+	async commands(t) {
+		const find = t.page.locator(".pal input");
+		/** Answers each question of a command: by typing, and Enter. */
+		const run = async (...answers) => {
+			await t.page.keyboard.press("Control+Shift+P");
+			for (const a of answers) {
+				await find.fill(a);
+				await t.page.keyboard.press("Enter");
+			}
+			await t.gone(t.page.locator(".pal"), "the palette");
+			await t.settle();
+		};
+		// In an empty workspace: levels, types and nodes without the mouse.
+		await t.page.keyboard.press("Control+Shift+P");
+		await t.shot("nothing-yet");
+		await t.page.keyboard.press("Escape");
+		await run("new level", "Product");
+		await run("new level", "Part");
+		await run("new type", "App");
+		await t.sees("Type name", t.dialog);
+		await t.page.keyboard.press("Control+k");
+		await find.fill("new type");
+		await t.page.keyboard.press("Enter");
+		await find.fill("Module");
+		await t.page.keyboard.press("Enter");
+		await t.done();
+		await run("put type on", "app", "product");
+		await run("put type on", "module", "part");
+		await run("add a property to type", "module", "Owner", "text");
+		await run("new node of type", "app");
+		await t.page.keyboard.type("Shop");
+		await run(">node inside");
+		await t.page.keyboard.type("Basket");
+		await run("add a type to node", "module");
+		await run("set owner", "Shop team");
+		expect(
+			(await t.panel.getByLabel("Owner").inputValue()) === "Shop team",
+			"the value",
+		);
+		await run("rename node", "Cart");
+		await t.count(t.node("Cart"), 1, "renamed node");
+		await run("new relationship", "replaces");
+		await t.sees("Read backwards", t.dialog);
+		await t.done();
+		await run("new node");
+		await t.page.keyboard.type("Old cart");
+		await run("link replaces", "cart");
+		await t.sees("Old cart replaces Cart", t.panel);
+		await run("turn link");
+		await t.sees("Cart replaces Old cart", t.panel);
+		await run("edit note", "since May");
+		expect(
+			(await t.page.getByLabel("Note").inputValue()) === "since May",
+			"the note",
+		);
+		await run("change relationship of link", "relates");
+		await t.sees("Cart relates to Old cart", t.panel);
+		await run("delete link");
+		await run("rename level", "part", "Component");
+		await run("move level", "component", "top");
+		await run("delete relationship", "replaces");
+		await run("delete type", "module");
+		await t.sees("Deleted the type", t.page.locator(".toast"));
+		await run("undo");
+		await t.sees("Component", t.page.locator(".canvas"));
+		await t.shot("made-by-commands");
+
+		// The list, and how it asks.
+		await run("open sample");
+		await t.node("Web shop").waitFor();
+		await t.page.keyboard.press("Control+Shift+P");
+		await t.shot("all");
+		await find.fill(">link dep");
+		await t.shot("found");
+		await t.page.keyboard.press("Enter");
+		await find.fill("mobile");
+		await t.page.keyboard.press("Enter");
+		await t.sees("Mobile app depends on …", t.dialog);
+		await find.fill("p");
+		await t.shot("other-end");
+		await find.fill("");
+		await t.page.keyboard.press("Backspace");
+		expect((await find.inputValue()) === "mobile", "the answer before");
+		await t.button("Back").click();
+		await t.page.keyboard.press("Escape");
+		await t.select("Payments API");
+		await t.page.keyboard.press("Control+Shift+P");
+		await t.shot("selected-node");
+		await find.fill(">put node");
+		await t.page.keyboard.press("Enter");
+		await find.fill("pay with");
+		await t.shot("before-choosing");
+		await t.page.keyboard.press("Escape");
+		await t.page.keyboard.press(">");
+		await find.fill(">set sla");
+		await t.page.keyboard.press("Enter");
+		await find.fill("lots");
+		await t.sees("Must be a number.", t.dialog);
+		await t.shot("invalid");
+		await t.page.keyboard.press("Enter");
+		await t.sees("Must be a number.", t.dialog);
+		await t.page.keyboard.press("Escape");
+		// Ticking keeps the list open, and the map follows.
+		await t.page.keyboard.press(">");
+		await find.fill(">hide types");
+		await t.page.keyboard.press("Enter");
+		await t.dialog.getByRole("option", { name: "Service" }).click();
+		await t.shot("ticks");
+		await t.page.keyboard.press("Escape");
+		await t.count(t.node("Payments API"), 0, "node of a hidden type");
+		await run("clear filters");
+		await t.count(t.node("Payments API"), 1, "node after clearing");
+		await run("down to", "story");
+		await t.count(t.node("Filters"), 1, "node of a lower level");
+		await run("hide toolbar");
+		await t.count(t.page.locator(".top"), 0, "toolbar");
+		await run("show toolbar");
+		await run("set status", "done");
+		await t.count(
+			t.page.locator(".foot").getByText("blocked"),
+			0,
+			"blocked nodes once Payments is done",
+		);
 	},
 
 	async workspaces(t) {
@@ -1053,6 +1261,9 @@ const FLOWS = {
 		await t.shot("many");
 		await t.select("Payments portfolio 1");
 		await t.shot("selected");
+		await t.panel.locator(".progress-btn").click();
+		await t.shot("progress");
+		await t.select("Payments portfolio 1");
 		await t.page.keyboard.press("o");
 		await t.shot("only");
 		await t.button("Back to the map").click();
@@ -1102,6 +1313,9 @@ const FLOWS = {
 		await t.page.keyboard.press("Escape");
 		await t.goTo("Overlong");
 		await t.shot("node-panel");
+		await t.panel.locator(".progress-btn").click();
+		await t.shot("progress");
+		await t.goTo("Overlong");
 		await t.panel
 			.locator("section", { hasText: "Relies on" })
 			.locator(".list-btn")
@@ -1139,6 +1353,17 @@ const FLOWS = {
 		await t.page.keyboard.press("Control+k");
 		await t.dialog.getByRole("combobox").fill("long");
 		await t.shot("search");
+		await t.page.keyboard.press("Escape");
+		await t.goTo("Overlong");
+		await t.page.keyboard.press("Control+Shift+P");
+		await t.shot("commands");
+		await t.dialog.getByRole("combobox").fill(">link: dep");
+		await t.page.keyboard.press("Enter");
+		await t.shot("command-step");
+		await t.page.keyboard.press("Escape");
+		await t.page.keyboard.press("l");
+		await t.shot("link-mode");
+		await t.page.keyboard.press("Escape");
 	},
 };
 

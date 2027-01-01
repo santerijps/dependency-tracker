@@ -12,6 +12,10 @@ import {
 	newWorkspace,
 	openSample,
 	openModel,
+	openSearch,
+	pickImportFile,
+	linkAs,
+	usualRelationship,
 	commit,
 	deleteOldCopy,
 	derive,
@@ -38,7 +42,8 @@ import { SpecDialog } from "./SpecView";
 import { Palette } from "./Palette";
 import { ModelDialog } from "./ModelDialog";
 import { names } from "./panelParts";
-import { plural } from "./format";
+import { MOD, plural } from "./format";
+import { relationshipList, wording } from "../model/relationships";
 
 export function Logo() {
 	return (
@@ -62,11 +67,6 @@ export function Logo() {
 			<rect x="11.5" y="18" width="9" height="9" rx="2" fill="#4cc79a" />
 		</svg>
 	);
-}
-
-/** Opens the hidden file picker that imports a workspace JSON file. */
-export function pickImportFile(): void {
-	document.getElementById("import-file")?.click();
 }
 
 export function ImportInput() {
@@ -260,13 +260,13 @@ function WorkspaceMenu() {
 	);
 }
 
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
-
 const SHORTCUTS: [string[], string][] = [
-	[["/"], "Search"],
-	[[MOD, "K"], "Search, also while typing"],
+	[["/"], "Search nodes and commands"],
+	[[MOD, "K"], "The same, also while typing"],
+	[[MOD, "Shift", "P"], "Commands only; also >"],
 	[["N"], "New node"],
 	[["L"], "Link mode: click one node, then the other"],
+	[["L", "1–9"], "Link mode with a relationship, by its number"],
 	[["Tab"], "Move between nodes, links and controls"],
 	[["←", "→"], "Move to the next node in the row"],
 	[["↑", "↓"], "Move to what it is part of, or to what is in it"],
@@ -296,8 +296,8 @@ export function TopBar() {
 			<button
 				type="button"
 				class="btn o search-btn"
-				title="Search (/ or Ctrl+K)"
-				onClick={() => setState({ dialog: { kind: "search" } })}
+				title="Search, or run a command (/ or Ctrl+K)"
+				onClick={() => openSearch()}
 			>
 				<Icon name="search" />
 				<span class="lbl">Search</span>
@@ -400,6 +400,7 @@ function Modal({
 	actions: ComponentChildren;
 	onSubmit?: () => void;
 }) {
+	const mine = useRef(getState().dialog);
 	const ref = useRef<HTMLDialogElement>(null);
 	useLayoutEffect(() => {
 		const d = ref.current;
@@ -411,7 +412,10 @@ function Modal({
 			ref={ref}
 			class="modal"
 			aria-labelledby="modal-title"
-			onClose={close}
+			onClose={() => {
+				// By now, another dialog may be open.
+				if (getState().dialog === mine.current) close();
+			}}
 		>
 			<form
 				method="dialog"
@@ -624,7 +628,7 @@ export function Dialogs() {
 				/>
 			);
 		case "search":
-			return <Palette />;
+			return <Palette key={dialog.seq} initial={dialog.query} />;
 		case "importReport":
 			return (
 				<ImportReport fileName={dialog.fileName} check={dialog.check} />
@@ -807,18 +811,31 @@ export function LinkHint() {
 	const ws = useStore((s) => s.ws);
 	if (!linking) return null;
 	const from = linking.from ? ws.nodes[linking.from] : undefined;
+	const rels = relationshipList(ws);
 	return (
-		<div class="hint" role="status">
+		<div class="hint" role="group" aria-label="Link mode">
 			<Icon name="link" />
-			<span>
-				{from ? (
-					<>
-						Click the node to link <b>{from.name || "Untitled"}</b>{" "}
-						to
-					</>
-				) : (
-					"Click the first node, such as the one that needs something"
-				)}
+			{from && <b class="hint-name">{from.name || "Untitled"}</b>}
+			<select
+				class="input sm"
+				aria-label="Relationship of the new link"
+				title={`Press 1–${Math.min(9, rels.length)} to choose`}
+				value={linking.relationshipId ?? usualRelationship(ws)}
+				onChange={(e) => {
+					linkAs(e.currentTarget.value);
+					// So that the next key is a shortcut again.
+					e.currentTarget.blur();
+				}}
+			>
+				{rels.map((r, i) => (
+					<option key={r.id} value={r.id}>
+						{i < 9 ? `${i + 1}  ` : ""}
+						{wording(r)}
+					</option>
+				))}
+			</select>
+			<span role="status">
+				{from ? "…click the second node" : "Click the first node"}
 			</span>
 			<button type="button" class="btn o sm" onClick={cancelLinking}>
 				Cancel <kbd>Esc</kbd>

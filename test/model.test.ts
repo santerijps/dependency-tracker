@@ -8,7 +8,12 @@ import {
 	updateRelationship,
 } from "../src/model/relationships";
 import { sampleWorkspace } from "../src/model/sample";
-import { cyclicLinks, evaluate as run } from "../src/model/status";
+import {
+	blockers,
+	cyclicLinks,
+	evaluate as run,
+	partsOf,
+} from "../src/model/status";
 import type { Link, Workspace } from "../src/model/types";
 
 const ws = sampleWorkspace();
@@ -72,7 +77,6 @@ describe("status", () => {
 		expect(doing.links.get("x")).toBe("blocked");
 		expect(doing.blocked.has("search-box")).toBe(true);
 		expect(doing.workability.get("search-box")).toBe(0);
-		expect(doing.completion.get("guest")).toBe(50);
 		const done = run("done");
 		expect(done.links.get("x")).toBe("met");
 		expect(done.blocked.has("search-box")).toBe(false);
@@ -119,9 +123,13 @@ describe("status", () => {
 				},
 			},
 		};
-		// Of five stories one is done and one is half done.
-		expect(evaluate(local).completion.get("web")).toBe(30);
-		expect(ev.completion.get("web")).toBe(10);
+		// Of five stories one is done and one is in progress.
+		const count = { started: 1, total: 5 };
+		expect(evaluate(local).completion.get("web")).toEqual({
+			done: 1,
+			...count,
+		});
+		expect(ev.completion.get("web")).toEqual({ done: 0, ...count });
 	});
 
 	test("a node with its own blocked requirement is 0%", () => {
@@ -203,19 +211,74 @@ describe("status", () => {
 		expect(evaluate(local).unfinished.has("payments")).toBe(false);
 	});
 
-	test("completion: status for leaves, the mean of children for parents", () => {
-		const local = withValues({
-			guest: { "story-status": "done" },
-			"search-box": { "story-status": "doing" },
+	test("completion: only what is done counts as done, the rest as started", () => {
+		const both = evaluate(
+			withValues({
+				guest: { "story-status": "doing" },
+				"pay-card": { "story-status": "doing" },
+			}),
+		);
+		expect(both.completion.get("checkout")).toEqual({
+			done: 0,
+			started: 2,
+			total: 2,
 		});
-		const e = evaluate(local);
-		expect(e.completion.get("guest")).toBe(100);
-		expect(e.completion.get("pay-card")).toBe(0);
-		expect(e.completion.get("checkout")).toBe(50);
-		// Children with no status don't count: Payments API uses its own status.
-		expect(e.completion.get("payments")).toBe(0);
-		// A node with no status and nothing inside has no completion.
-		expect(e.completion.has("pay-get")).toBe(false);
+		const one = evaluate(withValues({ guest: { "story-status": "done" } }));
+		expect(one.completion.get("checkout")).toMatchObject({
+			done: 1,
+			total: 2,
+		});
+		// A node's own status is no share of anything, nor are children without one.
+		expect(one.completion.has("guest")).toBe(false);
+		expect(one.completion.has("payments")).toBe(false);
+	});
+
+	test("the parts of a node: each once, and why one is blocked", () => {
+		const parts = (w: Workspace, id: string) => {
+			const idx = indexGraph(w);
+			const e = run(w, idx);
+			return partsOf(w, idx, e, id).map((p) => ({
+				...p,
+				why: blockers(w, idx, e, id, p.id),
+			}));
+		};
+		const now = parts(ws, "web");
+		expect(now).toHaveLength(5);
+		expect(now.find((p) => p.id === "pay-card")).toEqual({
+			id: "pay-card",
+			meaning: "notDone",
+			blocked: true,
+			why: { waitsFor: ["payments"], within: [] },
+		});
+		expect(now.find((p) => p.id === "guest")?.blocked).toBe(false);
+		// Checkout itself waits, so all that is in it does.
+		const within = parts(
+			withLinks(ws, dep("x", "checkout", "payments")),
+			"web",
+		);
+		expect(within.find((p) => p.id === "guest")).toMatchObject({
+			blocked: true,
+			why: { waitsFor: [], within: ["checkout"] },
+		});
+		// Whether the node itself is blocked is another matter.
+		expect(
+			parts(
+				withLinks(
+					ws,
+					dep("x", "checkout", "payments"),
+					dep("y", "pay-card", "payments"),
+				),
+				"checkout",
+			)
+				.filter((p) => p.blocked)
+				.map((p) => p.id),
+		).toEqual(["pay-card"]);
+		// What is done isn't blocked any more.
+		const done = parts(
+			withValues({ "pay-card": { "story-status": "done" } }),
+			"web",
+		);
+		expect(done.some((p) => p.blocked)).toBe(false);
 	});
 
 	test("workability: done children don't count, only the work that is left", () => {

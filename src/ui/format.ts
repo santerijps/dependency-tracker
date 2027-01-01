@@ -1,3 +1,4 @@
+import type { Completion } from "../model/status";
 import type {
 	LinkState,
 	PropertyDef,
@@ -5,7 +6,7 @@ import type {
 	StatusMeaning,
 } from "../model/types";
 
-/** CSS class for a status pill. "Not done" is neutral: only blocking is red. */
+/** CSS class for a status pill. "Not started" is neutral: only blocking is red. */
 export function meaningClass(meaning: StatusMeaning | undefined): string {
 	if (meaning === "done") return "met";
 	if (meaning === "partial") return "warn";
@@ -80,8 +81,26 @@ export function formatValue(
 	}
 }
 
+/** The key that goes with letters for shortcuts, as it is written on the keyboard. */
+export const MOD =
+	typeof navigator !== "undefined" &&
+	/Mac|iPhone|iPad/.test(navigator.platform)
+		? "⌘"
+		: "Ctrl";
+
 export function pct(n: number): string {
 	return `${Math.round(n)}%`;
+}
+
+/** "3 done (60%)": how much of what is in a node is done. 100% only when all of it is. */
+export function doneText({ done, total }: Completion): string {
+	return `${done} done (${Math.floor((100 * done) / total)}%)`;
+}
+
+/** "2 started (40%)": what is in progress; undefined when nothing is. */
+export function startedText(c: Completion | undefined): string | undefined {
+	if (!c?.started) return undefined;
+	return `${c.started} started (${pct((100 * c.started) / c.total)})`;
 }
 
 /** "1 node" / "3 nodes". */

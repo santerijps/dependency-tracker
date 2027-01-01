@@ -38,17 +38,26 @@ export interface Evaluation {
 	cyclic: Set<string>;
 	/**
 	 * Nodes whose status says done but with unfinished nodes that count towards
-	 * them, and those. Such a node counts as partly done.
+	 * them, and those. Such a node counts as in progress.
 	 */
 	unfinished: Map<string, string[]>;
-	/** How finished each node is: met (done), warning (partly), blocked (not done), unknown (no status). */
+	/** How finished each node is: met (done), warning (in progress), blocked (not started), unknown (no status). */
 	progress: Map<string, LinkState>;
 	/**
-	 * 0 to 100: the mean of the distinct bottom nodes below the node, those with
-	 * a status and nothing measured below them. Without any, its own status.
-	 * Nodes with nothing to measure are left out.
+	 * How many of the distinct bottom nodes below a node, those with a status and
+	 * nothing measured below them, are done and how many are in progress. Nodes
+	 * without any are left out.
 	 */
-	completion: Map<string, number>;
+	completion: Map<string, Completion>;
+	/** Those bottom nodes, for every node that has any. */
+	parts: Map<string, ReadonlySet<string>>;
+}
+
+export interface Completion {
+	done: number;
+	/** In progress, so not counting those that are done. */
+	started: number;
+	total: number;
 }
 
 /** Progress as the rules name it. */
@@ -57,12 +66,6 @@ export const PROGRESS_OF: Record<LinkState, Progress> = {
 	warning: "partial",
 	blocked: "notDone",
 	unknown: "unknown",
-};
-
-const MEANING_COMPLETE: Record<StatusMeaning, number> = {
-	done: 100,
-	partial: 50,
-	notDone: 0,
 };
 
 const SEVERITY: Record<LinkState, number> = {
@@ -104,7 +107,7 @@ const MEANING_STATE: Record<StatusMeaning, LinkState> = {
 };
 
 /**
- * What a target's progress means for a link to it. Partly done is not enough:
+ * What a target's progress means for a link to it. In progress is not enough:
  * the dependent waits until the target is done. Only a rule can give a warning.
  */
 function linkState(progress: LinkState): LinkState {
@@ -186,12 +189,85 @@ export function cyclicLinks(ws: Workspace): Set<string> {
 	return cyclic;
 }
 
+/** What counts towards a node and can be reached without passing a blocked node. */
+function reachable(
+	idx: GraphIndex,
+	blocked: ReadonlySet<string>,
+	id: string,
+): Set<string> {
+	const free = new Set([id]);
+	for (const at of free)
+		for (const kid of idx.counted.get(at) ?? [])
+			if (!blocked.has(kid)) free.add(kid);
+	return free;
+}
+
+export interface Part {
+	id: string;
+	meaning: StatusMeaning;
+	/** Not done, and blocked itself or only reached through blocked nodes. */
+	blocked: boolean;
+}
+
+/** What a node's completion is counted over. Whether the node itself is blocked makes no difference here. */
+export function partsOf(
+	ws: Workspace,
+	idx: GraphIndex,
+	ev: Evaluation,
+	id: string,
+): Part[] {
+	const free = reachable(idx, ev.blocked, id);
+	return [...(ev.parts.get(id) ?? [])].map((part) => {
+		const meaning = statusMeaning(ws, ws.nodes[part]!)!;
+		return {
+			id: part,
+			meaning,
+			blocked: meaning !== "done" && !free.has(part),
+		};
+	});
+}
+
+/**
+ * Why a part of `root` is blocked: what it waits for itself, or else the
+ * nearest blocked nodes that it is in.
+ */
+export function blockers(
+	ws: Workspace,
+	idx: GraphIndex,
+	ev: Evaluation,
+	root: string,
+	id: string,
+): { waitsFor: string[]; within: string[] } {
+	if (ev.blocked.has(id)) {
+		const waits = (idx.out.get(id) ?? [])
+			.filter((l) => ev.links.get(l.id) === "blocked")
+			.map((l) => l.to);
+		return { waitsFor: [...new Set(waits)], within: [] };
+	}
+	const within: string[] = [];
+	const seen = new Set([id]);
+	for (const at of seen) {
+		if (at !== id && ev.blocked.has(at)) {
+			within.push(at);
+			continue;
+		}
+		for (const link of idx.into.get(at) ?? [])
+			if (does(ws, link, "counts") && link.from !== root)
+				seen.add(link.from);
+	}
+	// A way up may also lead out of the root.
+	return {
+		waitsFor: [],
+		within: within.filter((w) => ev.parts.get(w)?.has(id)),
+	};
+}
+
 export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	const cyclic = cyclicLinks(ws);
 	const counted = (id: string) => idx.counted.get(id) ?? [];
 
 	// How finished each node is. A node can only be done when what counts towards
-	// it is: one marked done with unfinished parts counts as partly done. Parts
+	// it is: one marked done with unfinished parts counts as in progress. Parts
 	// with no status at all don't hold it back.
 	const satisfaction = new Map<string, LinkState>();
 	const unfinished = new Map<string, string[]>();
@@ -296,18 +372,20 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 		bottoms.set(id, out);
 		return out;
 	};
-	const completion = new Map<string, number>();
+	const completion = new Map<string, Completion>();
 	const workability = new Map<string, number>();
-	const complete = (id: string) => {
-		const meaning = statusMeaning(ws, ws.nodes[id]!);
-		return meaning && MEANING_COMPLETE[meaning];
-	};
 	for (const id of Object.keys(ws.nodes)) {
 		const under = [...below(id)];
-		const value = under.length
-			? under.reduce((sum, b) => sum + complete(b)!, 0) / under.length
-			: complete(id);
-		if (value !== undefined) completion.set(id, value);
+		if (under.length) {
+			const count = (meaning: StatusMeaning) =>
+				under.filter((b) => statusMeaning(ws, ws.nodes[b]!) === meaning)
+					.length;
+			completion.set(id, {
+				done: count("done"),
+				started: count("partial"),
+				total: under.length,
+			});
+		}
 
 		// Finished work is no longer there to be worked on, blocked or not.
 		if (satisfies(id) === "met") continue;
@@ -320,16 +398,14 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 			workability.set(id, 100);
 			continue;
 		}
-		// What can be reached without passing a blocked node.
-		const free = new Set([id]);
-		for (const at of free)
-			for (const kid of counted(at)) if (!blocked.has(kid)) free.add(kid);
+		const free = reachable(idx, blocked, id);
 		const open = left.filter((b) => free.has(b)).length;
 		workability.set(id, (100 * open) / left.length);
 	}
 
 	return {
 		completion,
+		parts: new Map([...bottoms].filter(([, b]) => b.size)),
 		links,
 		decided,
 		blocked,

@@ -53,8 +53,8 @@ export const OUTCOME_LABEL: Record<RuleOutcome, string> = {
 
 export const PROGRESS_LABEL: Record<Progress, string> = {
 	done: "done",
-	partial: "partly done",
-	notDone: "not done",
+	partial: "in progress",
+	notDone: "not started",
 	unknown: "unknown",
 };
 

@@ -757,6 +757,7 @@ export function RulesEditor({
 				</ol>
 			)}
 			<button
+				id="add-rule"
 				type="button"
 				class="btn o sm"
 				onClick={() =>

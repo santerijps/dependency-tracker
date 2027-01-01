@@ -11,8 +11,8 @@ import { Icon } from "./icons";
 
 export const MEANING_LABEL: Record<StatusMeaning, string> = {
 	done: "Done",
-	partial: "Partly done",
-	notDone: "Not done",
+	partial: "In progress",
+	notDone: "Not started",
 };
 
 function toText(prop: PropertyDef, value: PropertyValue | undefined): string {
@@ -235,7 +235,10 @@ function EnumField({
 				</span>
 			) : (
 				isStatus &&
-				current?.meaning && (
+				current?.meaning &&
+				// Only when its name doesn't say so already.
+				current.label.trim().toLowerCase() !==
+					MEANING_LABEL[current.meaning].toLowerCase() && (
 					<span class="hint-t">
 						Counts as {MEANING_LABEL[current.meaning].toLowerCase()}
 					</span>

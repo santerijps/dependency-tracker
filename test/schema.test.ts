@@ -205,6 +205,29 @@ describe("types", () => {
 		).toEqual(["notDone", "done", "partial"]);
 	});
 
+	test("a new dropdown that becomes the status gets the usual options", () => {
+		const { ws, typeId } = serviceWorkspace();
+		const [added, id] = addProperty(ws, typeId);
+		const dropdown = updateProperty(added, typeId, id, { kind: "enum" });
+		const options = (w: typeof ws) =>
+			w.types[typeId]!.properties.find((p) => p.id === id)!.options!;
+		const before = options(dropdown);
+		const on = updateType(dropdown, typeId, { statusPropertyId: id });
+		expect(options(on).map((o) => [o.label, o.meaning])).toEqual([
+			["Not started", "notDone"],
+			["In progress", "partial"],
+			["Done", "done"],
+		]);
+		// Values that were set already still fit.
+		expect(options(on)[0]!.id).toBe(before[0]!.id);
+
+		const named = updateProperty(dropdown, typeId, id, {
+			options: [before[0]!, { ...before[1]!, label: "Live" }],
+		});
+		const kept = updateType(named, typeId, { statusPropertyId: id });
+		expect(options(kept).map((o) => o.label)).toEqual(["Option 1", "Live"]);
+	});
+
 	test("reordering, retyping and deleting", () => {
 		const { ws, typeId, sla, status, node } = serviceWorkspace();
 		const moved = moveProperty(ws, typeId, status, -1);

@@ -231,7 +231,7 @@ function OptionsEditor({ type, prop }: { type: NodeType; prop: PropertyDef }) {
 			)}
 			{contradictory.map((o) => (
 				<span key={o.id} class="err-t wide">
-					<Icon name="warn" />“{o.label}” counts as not done, so it
+					<Icon name="warn" />“{o.label}” counts as not started, so it
 					blocks dependents.
 				</span>
 			))}

@@ -101,7 +101,7 @@ const TYPES: NodeType[] = [
 		"service",
 		"Service",
 		[
-			["In progress", "notDone"],
+			["In progress", "partial"],
 			["In review", "partial"],
 			["Done", "done"],
 		],

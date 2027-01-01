@@ -12,19 +12,14 @@ import {
 	statusType,
 } from "../model/schema";
 import { type Evaluation, statusOption } from "../model/status";
-import type {
-	GraphNode,
-	Link,
-	NodeType,
-	PropertyDef,
-	PropertyValue,
-	Workspace,
-} from "../model/types";
+import type { GraphNode, Link, NodeType, Workspace } from "../model/types";
 import {
 	commit,
 	createNode,
+	derive,
 	getState,
 	openModel,
+	openProgress,
 	problemText,
 	removeNode,
 	select,
@@ -36,12 +31,13 @@ import {
 	useMap,
 	useStore,
 } from "../state/store";
-import { pct } from "./format";
+import { doneText, pct, startedText } from "./format";
 import { PropertyField } from "./fields";
 import { Icon } from "./icons";
 import { LinkPanel } from "./LinkPanel";
 import { NodePicker } from "./NodePicker";
 import { StatusPill } from "./nodes";
+import { ProgressPanel } from "./ProgressPanel";
 import {
 	Close,
 	LongList,
@@ -50,26 +46,9 @@ import {
 	pathLabel,
 	StatePill,
 } from "./panelParts";
+import { openInside, statusLimits } from "./statusLimits";
 import { EndpointTitle, SpecSections } from "./SpecView";
 import { TypeChip } from "./TypeChip";
-
-/** Done options can't be chosen while something that counts towards it is unfinished; says why. */
-function statusLimits(
-	prop: PropertyDef,
-	value: PropertyValue | undefined,
-	openKids: string[],
-): { disabled: string[]; note?: string } | undefined {
-	if (!openKids.length) return undefined;
-	const done = (prop.options ?? []).filter((o) => o.meaning === "done");
-	if (!done.length) return undefined;
-	const isDone = done.some((o) => o.id === value);
-	return {
-		disabled: done.map((o) => o.id),
-		note: isDone
-			? `Counts as partly done until these are done: ${names(openKids)}.`
-			: `Can’t be ${done[0]!.label} until these are: ${names(openKids)}.`,
-	};
-}
 
 /** The node's types, in order, with what is needed to change them. */
 function TypesField({ ws, node }: { ws: Workspace; node: GraphNode }) {
@@ -461,13 +440,8 @@ function NodeEditor({ id }: { id: string }) {
 	if (!node) return null;
 	const types = nodeTypes(ws, node);
 	const status = statusType(ws, node);
-	// What counts towards this node and isn't done keeps it from being done.
-	const openKids = (idx.counted.get(id) ?? [])
-		.filter((k) => {
-			const p = ev.progress.get(k);
-			return p === "warning" || p === "blocked";
-		})
-		.map((k) => name(ws, k));
+	const openKids = openInside(ws, idx, ev, id);
+	const completion = ev.completion.get(id);
 	const kids = kidsOf(idx, id);
 	const edit = (
 		patch: { name?: string; description?: string },
@@ -584,17 +558,32 @@ function NodeEditor({ id }: { id: string }) {
 							open={ev.unfinished.get(id)}
 						/>
 						{ev.blocked.has(id) && <StatePill state="blocked" />}
-						{ev.completion.has(id) && (
-							<span class="pill">
-								{pct(ev.completion.get(id)!)} done
-							</span>
-						)}
 						{ev.workability.has(id) && (
 							<span class="pill">
 								{pct(ev.workability.get(id)!)} workable
 							</span>
 						)}
 					</div>
+					{completion && (
+						<button
+							type="button"
+							class="progress-btn"
+							onClick={() => openProgress(id)}
+						>
+							<span>
+								<b>Progress</b>
+								<small>
+									{[
+										doneText(completion),
+										startedText(completion),
+									]
+										.filter(Boolean)
+										.join(" · ")}
+								</small>
+							</span>
+							<Icon name="right" />
+						</button>
+					)}
 					{types.map((type) => (
 						<TypeFields
 							key={type.id}
@@ -681,6 +670,14 @@ function NodeEditor({ id }: { id: string }) {
 
 export function Inspector() {
 	const selection = useStore((s) => s.selection);
+	const progress = useStore((s) =>
+		s.progress &&
+		s.progress.selection === s.selection &&
+		derive(s.ws).ev.completion.has(s.progress.id)
+			? s.progress.id
+			: undefined,
+	);
+	if (progress) return <ProgressPanel key={`in ${progress}`} id={progress} />;
 	const about =
 		selection?.kind === "node" ? selection.id : selection?.linkIds.join();
 	return (

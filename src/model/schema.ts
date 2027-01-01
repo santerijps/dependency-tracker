@@ -245,6 +245,33 @@ export function relabelStatus(option: EnumOption, label: string): EnumOption {
 	};
 }
 
+/** What a new status starts with. */
+const STATUS_OPTIONS: [string, StatusMeaning][] = [
+	["Not started", "notDone"],
+	["In progress", "partial"],
+	["Done", "done"],
+];
+
+/**
+ * The options of a property that becomes the status. Those that nobody has named
+ * yet become the usual ones; named ones stay, with the meaning of their name.
+ */
+function toStatusOptions(options: EnumOption[] = []): EnumOption[] {
+	const untouched =
+		options.length <= STATUS_OPTIONS.length &&
+		options.every((o) => !o.meaning && /^Option \d+$/.test(o.label));
+	if (untouched)
+		return STATUS_OPTIONS.map(([label, meaning], i) => ({
+			id: options[i]?.id ?? newId(),
+			label,
+			meaning,
+		}));
+	return options.map((o) => ({
+		...o,
+		meaning: o.meaning ?? guessMeaning(o.label),
+	}));
+}
+
 // ——— Editing types ———
 
 function putType(ws: Workspace, type: NodeType): Workspace {
@@ -269,17 +296,8 @@ export function updateType(
 	const status = next.properties.find((p) => p.id === next.statusPropertyId);
 	if (status?.kind !== "enum") next.statusPropertyId = undefined;
 	else if (next.statusPropertyId !== type.statusPropertyId)
-		// Newly the status: its options may have been named before they had meanings.
 		next.properties = next.properties.map((p) =>
-			p === status
-				? {
-						...p,
-						options: p.options?.map((o) => ({
-							...o,
-							meaning: o.meaning ?? guessMeaning(o.label),
-						})),
-					}
-				: p,
+			p === status ? { ...p, options: toStatusOptions(p.options) } : p,
 		);
 	return putType(ws, next);
 }

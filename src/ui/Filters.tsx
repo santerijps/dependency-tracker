@@ -1,13 +1,18 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type LineMode, mainTypeId, setLevels } from "../map/shown";
+import { type LineMode, mainTypeId } from "../map/shown";
 import { chosenLevels, levelId, levelName, levelsText } from "../model/levels";
 import { effects, wording } from "../model/relationships";
 import { NO_LEVEL } from "../model/types";
 import { deleteView, setViewChoice, viewOf } from "../model/views";
 import {
+	chooseLevels,
 	clearFilters,
 	commit,
+	filterOnly,
+	openView,
+	toggleFilter,
+	toggleLevel,
 	getState,
 	leaveOnly,
 	openModel,
@@ -20,7 +25,7 @@ import {
 } from "../state/store";
 import { Icon } from "./icons";
 
-const LINE_MODES: [LineMode, string, string][] = [
+export const LINE_MODES: [LineMode, string, string][] = [
 	["auto", "Automatic", "All, or only those to homes when there are many"],
 	["all", "All", "Can be a lot at once"],
 	["blocked", "Blocked", "And the lines to homes"],
@@ -198,13 +203,7 @@ function ViewMenu() {
 									class={`view-name${v === current && !choice.only ? " on" : ""}`}
 									aria-current={v === current}
 									onClick={() => {
-										setChoice((c) => ({
-											...setLevels(c, v.levels),
-											hiddenTypeIds: v.hiddenTypeIds,
-											hiddenRelationshipIds:
-												v.hiddenRelationshipIds,
-										}));
-										setState({ trail: [] });
+										openView(v);
 										close();
 									}}
 								>
@@ -288,17 +287,6 @@ function LevelMenu() {
 	const counts = new Map<number, number>();
 	for (const at of idx.level.values())
 		counts.set(at, (counts.get(at) ?? 0) + 1);
-	const change = (next: Parameters<typeof setLevels>[1]) => {
-		setChoice((c) => setLevels(c, next));
-		setState({ trail: [] });
-	};
-	const toggle = (at: number) => {
-		const next = new Set(chosen);
-		if (!next.delete(at)) next.add(at);
-		change({
-			only: [...next].sort((a, b) => a - b).map((i) => levelId(ws, i)),
-		});
-	};
 	const all = none ? { downTo: ws.levels.at(-1)!.id } : { downTo: NO_LEVEL };
 	const shown = [...Array(none).keys()];
 	// Nodes without a level can only be hidden when there are any.
@@ -317,7 +305,7 @@ function LevelMenu() {
 							<button
 								type="button"
 								class="link-btn"
-								onClick={() => change(all)}
+								onClick={() => chooseLevels(all)}
 							>
 								Show all levels
 							</button>
@@ -344,14 +332,14 @@ function LevelMenu() {
 										}
 										note={`${counts.get(at) ?? 0}`}
 										on={!choice.only && chosen.has(at)}
-										toggle={() => toggle(at)}
+										toggle={() => toggleLevel(at)}
 										action={
 											at < none
 												? {
 														label: "Down to here",
 														of: name,
 														run: () =>
-															change({
+															chooseLevels({
 																downTo: levelId(
 																	ws,
 																	at,
@@ -388,9 +376,6 @@ function LevelMenu() {
 
 const some = (hidden: number, all: number) =>
 	hidden ? `${all - hidden} of ${all}` : all ? `All ${all}` : "None";
-
-const toggled = (ids: string[], id: string) =>
-	ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
 
 function TypeMenu() {
 	const { ws, choice } = useMap();
@@ -435,26 +420,16 @@ function TypeMenu() {
 											!choice.hiddenTypeIds.includes(t.id)
 										}
 										toggle={() =>
-											setChoice((c) => ({
-												...c,
-												hiddenTypeIds: toggled(
-													c.hiddenTypeIds,
-													t.id,
-												),
-											}))
+											toggleFilter("hiddenTypeIds", t.id)
 										}
 										action={{
 											label: "Only",
 											of: t.name,
 											run: () =>
-												setChoice((c) => ({
-													...c,
-													hiddenTypeIds: types
-														.map((x) => x.id)
-														.filter(
-															(x) => x !== t.id,
-														),
-												})),
+												filterOnly(
+													"hiddenTypeIds",
+													t.id,
+												),
 										}}
 									/>
 								))}
@@ -550,26 +525,19 @@ function RelationshipMenu() {
 											)
 										}
 										toggle={() =>
-											setChoice((c) => ({
-												...c,
-												hiddenRelationshipIds: toggled(
-													c.hiddenRelationshipIds,
-													r.id,
-												),
-											}))
+											toggleFilter(
+												"hiddenRelationshipIds",
+												r.id,
+											)
 										}
 										action={{
 											label: "Only",
 											of: r.name,
 											run: () =>
-												setChoice((c) => ({
-													...c,
-													hiddenRelationshipIds: rels
-														.map((x) => x.id)
-														.filter(
-															(x) => x !== r.id,
-														),
-												})),
+												filterOnly(
+													"hiddenRelationshipIds",
+													r.id,
+												),
 										}}
 									/>
 								),
