@@ -21,7 +21,13 @@ import {
 	useState,
 } from "preact/hooks";
 import { generate, LEVELS, RELATIONSHIPS } from "./data";
-import { CARD, layout, type LayoutKind, type Plan } from "./layout";
+import {
+	CARD,
+	layout,
+	type LayoutKind,
+	type Placed,
+	type Plan,
+} from "./layout";
 import { type Choice, type Line, Model, type Shown } from "./model";
 
 const data = generate();
@@ -45,6 +51,18 @@ const toggled = <T,>(set: ReadonlySet<T>, v: T): Set<T> => {
 	const next = new Set(set);
 	if (!next.delete(v)) next.add(v);
 	return next;
+};
+
+/** The top level; when that is a single node, it is opened. */
+const start = (): Choice => {
+	const top = data.nodes.filter((n) => n.level === 0);
+	return {
+		levels: upTo(0),
+		hiddenTypes: new Set(),
+		hiddenRels: new Set(),
+		opened: new Set(top.length === 1 ? [top[0]!.id] : []),
+		closed: new Set(),
+	};
 };
 
 // ---------- cards and lines ----------
@@ -85,23 +103,24 @@ function Card({ id, data: d }: NodeProps) {
 								? "Done"
 								: "To do"}
 			</span>
-			{model.kids.has(id) && (
-				<button
-					type="button"
-					class="nodrag nopan"
-					aria-label={
-						hidden
-							? `Open ${node.name}, ${hidden} hidden`
-							: `Close ${node.name}`
-					}
-					onClick={(e) => {
-						e.stopPropagation();
-						toggle(id);
-					}}
-				>
-					{hidden ? `+${hidden}` : "−"}
-				</button>
-			)}
+			{model.kids.has(id) &&
+				(hidden > 0 || (shown.closable?.has(id) ?? true)) && (
+					<button
+						type="button"
+						class="nodrag nopan"
+						aria-label={
+							hidden
+								? `Open ${node.name}, ${hidden} hidden`
+								: `Close ${node.name}`
+						}
+						onClick={(e) => {
+							e.stopPropagation();
+							toggle(id);
+						}}
+					>
+						{hidden ? `+${hidden}` : "−"}
+					</button>
+				)}
 			<Handle type="source" position={Position.Bottom} />
 		</div>
 	);
@@ -112,28 +131,43 @@ function BandView({ data: d }: NodeProps) {
 }
 
 const kindOf = (l: Line) =>
-	l.rel === "contains"
+	l.contains
 		? "con"
-		: RELATIONSHIPS.find((r) => r.id === l.rel)?.blocks
-			? l.blocked
-				? "blk"
-				: "met"
-			: "oth";
+		: l.blocked
+			? "blk"
+			: l.links.some((x) => model.rels.get(x.rel)?.blocks)
+				? "met"
+				: "oth";
 
 function LineView({ id, data: d }: EdgeProps) {
-	const { line, path, hot } = d as { line: Line; path: string; hot: boolean };
+	const { line, path, hot, label } = d as {
+		line: Line;
+		path: string;
+		hot: boolean;
+		label?: Placed;
+	};
 	const kind = kindOf(line);
-	const arrow =
-		kind !== "con" &&
-		!RELATIONSHIPS.find((r) => r.id === line.rel)?.bothWays;
+	const arrow = `url(#a-${kind})`;
 	return (
-		<BaseEdge
-			id={id}
-			path={path}
-			className={`ln ${kind}${line.moved ? " moved" : ""}${hot ? " hot" : ""}`}
-			markerEnd={arrow ? `url(#a-${kind})` : undefined}
-			interactionWidth={0}
-		/>
+		<>
+			<BaseEdge
+				id={id}
+				path={path}
+				className={`ln ${kind}${line.moved ? " moved" : ""}${hot ? " hot" : ""}`}
+				markerEnd={line.there ? arrow : undefined}
+				markerStart={line.back ? arrow : undefined}
+				interactionWidth={0}
+			/>
+			{label && !line.contains && line.links.length > 1 && (
+				<text
+					class={`count ${kind}${hot ? " hot" : ""}`}
+					x={label.x}
+					y={label.y}
+				>
+					×{line.links.length}
+				</text>
+			)}
+		</>
 	);
 }
 
@@ -150,6 +184,7 @@ function Menu(props: {
 	setOpen: (id: string) => void;
 	children: (hit: (...t: string[]) => boolean) => ComponentChildren;
 	plain?: boolean;
+	focus?: boolean;
 }) {
 	const [q, setQ] = useState("");
 	const { setOpen } = props;
@@ -181,13 +216,16 @@ function Menu(props: {
 				aria-expanded={open}
 				onClick={() => props.setOpen(open ? "" : props.id)}
 			>
-				<span>{props.label}</span>
+				{props.label && <span>{props.label}</span>}
 				{props.value}
 			</button>
 			{open && (
 				<div class="pop">
 					{!props.plain && (
 						<input
+							ref={(el) => {
+								if (props.focus && !q) el?.focus();
+							}}
 							id={`find-${props.id}`}
 							placeholder="Find"
 							aria-label={`Find in ${props.label}`}
@@ -236,7 +274,13 @@ function Row(props: {
 
 // ---------- side panel ----------
 
-function Panel({ id, go }: { id: string; go: (id: string) => void }) {
+function Panel(props: {
+	id: string;
+	go: (id: string) => void;
+	only?: ReadonlySet<string>;
+	showOnly: (ids: string[]) => void;
+}) {
+	const { id, go, only, showOnly } = props;
 	const node = model.byId.get(id)!;
 	const inside = model.inside(id);
 	const out = model.links.filter(
@@ -273,6 +317,28 @@ function Panel({ id, go }: { id: string; go: (id: string) => void }) {
 				{node.type}, level {LEVELS[node.level]![0]}
 			</span>
 			<h2>{node.name}</h2>
+			<div class="acts">
+				{!(only?.size === 1 && only.has(id)) && (
+					<button
+						type="button"
+						class="btn"
+						id="only"
+						onClick={() => showOnly([id])}
+					>
+						Show only this
+					</button>
+				)}
+				{only && !only.has(id) && (
+					<button
+						type="button"
+						class="btn"
+						id="also"
+						onClick={() => showOnly([...only, id])}
+					>
+						Show this too
+					</button>
+				)}
+			</div>
 			{group(
 				"Part of",
 				(model.homes.get(id) ?? []).map((h) =>
@@ -356,13 +422,9 @@ function BandNames({ plan }: { plan: Plan }) {
 }
 
 function App() {
-	const [choice, setChoice] = useState<Choice>({
-		levels: upTo(4),
-		hiddenTypes: new Set(),
-		hiddenRels: new Set(),
-		opened: new Set(),
-		closed: new Set(),
-	});
+	const [choice, setChoice] = useState(start);
+	/** What was shown before, for Back. */
+	const [past, setPast] = useState<Choice[]>([]);
 	const [kind, setKind] = useState<LayoutKind>("wrap");
 	const [mode, setMode] = useState<LineMode>("auto");
 	const [selected, setSelected] = useState<string>();
@@ -380,20 +442,48 @@ function App() {
 	}, []);
 	const patch = (p: Partial<Choice>) =>
 		change(() => setChoice((c) => ({ ...c, ...p })));
-	const setLevels = (levels: Set<number>) =>
-		patch({ levels, opened: new Set(), closed: new Set() });
+	const setLevels = (levels: Set<number>) => {
+		patch({
+			levels,
+			opened: new Set(),
+			closed: new Set(),
+			only: undefined,
+		});
+		setPast([]);
+	};
+	const showOnly = (ids: string[]) =>
+		change(() => {
+			setPast([...past, choice]);
+			setChoice({
+				...choice,
+				opened: new Set(),
+				closed: new Set(),
+				only: new Set(ids),
+			});
+			setSelected(ids.at(-1));
+		});
+	/** One step back, or all the way to the map. */
+	const back = (toMap = false) =>
+		change(() => {
+			const at = toMap
+				? past.findLastIndex((c) => !c.only)
+				: past.length - 1;
+			const to = past[at] ?? start();
+			setChoice(to);
+			setPast(past.slice(0, Math.max(at, 0)));
+			setSelected([...(to.only ?? [])].at(-1));
+		});
 
 	const result = useMemo((): Result => {
 		const shown = model.show(choice);
-		const others = shown.lines.filter((l) => l.rel !== "contains");
+		const others = shown.lines.filter((l) => !l.contains);
 		const blocked = others.filter((l) => l.blocked);
 		const lines = shown.lines.filter((l) => {
-			if (mode === "all") return true;
+			if (mode === "all" || (choice.only && mode === "auto")) return true;
 			if (mode === "selected") return false;
 			if (mode === "auto" && others.length <= CROWDED) return true;
-			if (mode === "auto" && blocked.length > CROWDED)
-				return l.rel === "contains";
-			return l.rel === "contains" || l.blocked;
+			if (mode === "auto" && blocked.length > CROWDED) return l.contains;
+			return l.contains || l.blocked;
 		});
 		const box = canvas.current;
 		const aspect = box ? box.clientWidth / box.clientHeight : 1.7;
@@ -432,7 +522,7 @@ function App() {
 	);
 
 	/** Shows a node by opening one way down to it, and selects it. */
-	const go = useCallback(
+	const reveal = useCallback(
 		(id: string) =>
 			change(() => {
 				setChoice((c) => {
@@ -458,9 +548,18 @@ function App() {
 		[change],
 	);
 
+	const go = (id: string) => {
+		if (!choice.only) reveal(id);
+		else if (plan.boxes.has(id)) setSelected(id);
+		else showOnly([id]);
+	};
+
 	// Lines of the selected node, or of what is hidden inside it, drawn on top.
 	const hot = useMemo(() => {
 		if (!selected || !plan.boxes.has(selected)) return undefined;
+		// Everything shown is about the only chosen node: nothing to fade.
+		if (choice.only?.size === 1 && choice.only.has(selected))
+			return undefined;
 		const mine = shown.lines.filter(
 			(l) => l.from === selected || l.to === selected,
 		);
@@ -477,7 +576,7 @@ function App() {
 			plan.channels,
 		);
 		return { mine, near, routed };
-	}, [selected, shown, plan, kind, lines]);
+	}, [selected, shown, plan, kind, lines, choice.only]);
 	const drawn = hot?.routed ?? plan;
 
 	const nodes = useMemo((): Node[] => {
@@ -519,6 +618,7 @@ function App() {
 				data: {
 					line,
 					path: drawn.paths.get(line.id)!,
+					label: drawn.labels.get(line.id),
 					hot: own.has(line.id),
 				},
 				selectable: false,
@@ -531,8 +631,17 @@ function App() {
 	useLayoutEffect(() => {
 		if (!plan.boxes.size) return;
 		const t = started.current;
+		// A small map isn't blown up beyond full size.
+		const box = canvas.current;
+		const width = Math.max(plan.width, (box?.clientWidth ?? 0) - 148);
+		const height = Math.max(plan.height, (box?.clientHeight ?? 0) - 32);
 		void flow.fitBounds(
-			{ x: 0, y: 0, width: plan.width, height: plan.height },
+			{
+				x: (plan.width - width) / 2,
+				y: (plan.height - height) / 2,
+				width,
+				height,
+			},
 			{
 				// Room for the level names.
 				padding: { x: "12px", y: "16px", left: "136px" },
@@ -555,7 +664,7 @@ function App() {
 		choice.levels.size === LEVELS.length
 			? `All ${LEVELS.length}`
 			: choice.levels.size === deep + 1 && deep >= 0
-				? `${LEVELS[deep]![0]} and above`
+				? LEVELS[deep]![0] + (deep ? " and above" : "")
 				: `${choice.levels.size} of ${LEVELS.length}`;
 	const some = (hidden: number, all: number) =>
 		hidden ? `${all - hidden} of ${all}` : `All ${all}`;
@@ -564,7 +673,48 @@ function App() {
 	return (
 		<>
 			<div class="top">
-				<Menu id="levels" label="Levels" value={levelText} {...m}>
+				<Menu id="find" label="" value="Find a node" focus {...m}>
+					{(hit) => {
+						const found = model.nodes.filter((n) =>
+							hit(n.name, n.type),
+						);
+						return (
+							<>
+								{found.slice(0, 30).map((n) => {
+									const home = model.homes.get(n.id)?.[0];
+									return (
+										<button
+											type="button"
+											class="found"
+											key={n.id}
+											onClick={() => {
+												setMenu("");
+												showOnly([n.id]);
+											}}
+										>
+											{n.name}
+											<small>
+												{n.type}
+												{home &&
+													`, in ${model.byId.get(home)!.name}`}
+											</small>
+										</button>
+									);
+								})}
+								{found.length > 30 && (
+									<h3>And {found.length - 30} more</h3>
+								)}
+								{!found.length && <h3>Nothing found</h3>}
+							</>
+						);
+					}}
+				</Menu>
+				<Menu
+					id="levels"
+					label="Levels"
+					value={choice.only ? "Not used" : levelText}
+					{...m}
+				>
 					{(hit) =>
 						LEVELS.map(
 							([name, count], i) =>
@@ -573,7 +723,9 @@ function App() {
 										key={name}
 										name={`${i + 1}  ${name}`}
 										note={`${count}`}
-										on={choice.levels.has(i)}
+										on={
+											!choice.only && choice.levels.has(i)
+										}
 										toggle={() =>
 											setLevels(toggled(choice.levels, i))
 										}
@@ -710,6 +862,53 @@ function App() {
 					{kind === "wrap" ? "Wrapped rows" : "As in the mock-up"}
 				</button>
 			</div>
+			{choice.only && (
+				<div class="only">
+					<span>Showing only</span>
+					{[...choice.only].map((id) => (
+						<span class="chip" key={id}>
+							{model.byId.get(id)!.name}
+							{choice.only!.size > 1 && (
+								<button
+									type="button"
+									aria-label={`Remove ${model.byId.get(id)!.name}`}
+									onClick={() =>
+										showOnly(
+											[...choice.only!].filter(
+												(x) => x !== id,
+											),
+										)
+									}
+								>
+									×
+								</button>
+							)}
+						</span>
+					))}
+					<span>
+						and what {choice.only.size > 1 ? "they are" : "it is"}{" "}
+						linked to
+					</span>
+					{past.some((c) => c.only) && (
+						<button
+							type="button"
+							class="btn"
+							id="back"
+							onClick={() => back()}
+						>
+							Previous
+						</button>
+					)}
+					<button
+						type="button"
+						class="btn"
+						id="map"
+						onClick={() => back(true)}
+					>
+						Back to the map
+					</button>
+				</div>
+			)}
 			<div class="main">
 				<div
 					class={`canvas${far ? " far" : ""}${hot ? " picked" : ""}`}
@@ -732,7 +931,7 @@ function App() {
 									markerWidth="9"
 									markerHeight="9"
 									markerUnits="userSpaceOnUse"
-									orient="auto"
+									orient="auto-start-reverse"
 								>
 									<path
 										class={`arrow-${k}`}
@@ -757,6 +956,8 @@ function App() {
 						onNodeClick={(_, n) =>
 							setSelected(n.id === selected ? undefined : n.id)
 						}
+						onNodeDoubleClick={(_, n) => showOnly([n.id])}
+						zoomOnDoubleClick={false}
 						onPaneClick={() => setSelected(undefined)}
 						deleteKeyCode={null}
 						selectionKeyCode={null}
@@ -787,11 +988,17 @@ function App() {
 					)}
 				</div>
 				{selected ? (
-					<Panel id={selected} go={go} />
+					<Panel
+						id={selected}
+						go={go}
+						only={choice.only}
+						showOnly={showOnly}
+					/>
 				) : (
 					<aside class="empty">
 						<p class="mut">
-							Select a node to see its links, here and on the map.
+							Select a node to see its links. Double-click it to
+							show only that node and what it is linked to.
 						</p>
 					</aside>
 				)}
@@ -838,7 +1045,7 @@ Object.assign(globalThis, {
 			nodes: shown.nodes.length,
 			lines: shown.lines.length,
 			blocked: shown.lines.filter((l) => l.blocked).length,
-			contains: shown.lines.filter((l) => l.rel === "contains").length,
+			contains: shown.lines.filter((l) => l.contains).length,
 			width: plan.width,
 			height: plan.height,
 			median: lengths[lengths.length >> 1] ?? 0,

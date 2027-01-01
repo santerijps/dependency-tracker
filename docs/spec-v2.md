@@ -324,20 +324,32 @@ Each milestone follows [VERIFY.md](../VERIFY.md). 2 and 3 ship together, as v1's
 
 Measured with the prototype in Chromium at 1440 × 900, with 205 nodes shown out of 2,000:
 
-| Question                                 | Result                                                                   |
-| ---------------------------------------- | ------------------------------------------------------------------------ |
-| Redrawn within half a second?            | Yes: about 50 ms, and about 120 ms on a processor slowed down four times |
-| One row per level, as in the mock-ups?   | No: the map gets 14,600 px wide, and fits the screen only at 10% zoom    |
-| Rows wrapped to the shape of the screen? | Yes: names can be read with the whole map in view                        |
-| All dependency lines at once?            | No: even at 45 nodes, the 93 blocking ones alone can't be told apart     |
-| Dependency lines of one node at a time?  | Yes, in our own look at the screenshots. **For the user to confirm.**    |
+| Question                                 | Result                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------- |
+| Redrawn within half a second?            | Yes: under 100 ms, and about 130 ms on a processor slowed down four times |
+| One row per level, as in the mock-ups?   | No: the map gets 14,600 px wide, and fits the screen only at 10% zoom     |
+| Rows wrapped to the shape of the screen? | Yes: names can be read with the whole map in view                         |
+| All dependency lines at once?            | No: even at 45 nodes, the 71 blocking ones alone can't be told apart      |
+| Dependency lines of one node at a time?  | Yes, in our own look at the screenshots. **For the user to confirm.**     |
+| Only one node and what it is linked to?  | Yes: 7 nodes for a typical node, 30 or fewer for 95%, 64 at most          |
 
 The data is made up, and probably more tangled than a real system. Times are with the default lines; drawing all
-1,628 takes about 80 ms and 350 ms. The prototype leaves out the strips for hidden levels, ×N on lines, the limit of
-three homes, views and a search for nodes.
+1,041 takes up to about 350 ms on the slowed-down processor. The prototype leaves out the strips for hidden levels, the limit of three homes and
+views.
 
 Proposed changes to _The map_, once confirmed:
 
+- **Start small.** A workspace opened for the first time shows its top level. If that is a single node, the node is
+  opened too.
+- **Show only.** The user picks one or more nodes, by search, double-click or the side panel, and the map shows only
+  those and what they are linked to: their homes, what they contain, and the other ends of their links. Levels aren't
+  used meanwhile; type and relationship filters are. Other nodes can be added and removed, and there is a way back to
+  the previous choice and to the map. This replaces _Focus_, which showed one node on a screen of its own.
+- Links from things inside a picked node count as its links. Their other ends are shown on the picked node's own
+  level, so a product is linked to products, not to hundreds of tasks.
+- **One line per pair.** All links between two shown nodes, except `contains`, share one line: ×N, an arrow at each end
+  that is linked to, and the colour of the worst state. The side panel lists them. This replaces "links of different
+  relationships are never merged".
 - A level with many nodes wraps into several lines of cards, as wide as suits the screen.
 - Lines run between cards, never behind one. Selecting a node moves nothing.
 - With more than 30 dependency lines, the map draws only the lines to homes. Cards still say what is blocked, and

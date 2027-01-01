@@ -19,6 +19,8 @@ export interface Band {
 export interface Plan {
 	boxes: Map<string, Placed>;
 	paths: Map<string, string>;
+	/** Where a line's count fits beside one of its ends. */
+	labels: Map<string, Placed>;
 	/** Length of each line, to compare layouts. */
 	lengths: Map<string, number>;
 	bands: Band[];
@@ -104,8 +106,9 @@ function wrap(
 	};
 	roots.forEach(visit);
 	// A line of cards takes about 110 px with the links below it.
+	const widest = Math.max(0, ...[...rows.values()].map((r) => r.length));
 	const columns = Math.max(
-		aspect < 1 ? 3 : 6,
+		Math.min(aspect < 1 ? 3 : 6, widest),
 		Math.ceil(Math.sqrt((shown.nodes.length * aspect * 110) / COLUMN)),
 	);
 	const cells = new Map<string, Cell>();
@@ -229,18 +232,36 @@ export function layout(
 	}
 	const paths = new Map<string, string>();
 	const lengths = new Map<string, number>();
-	// Links leave and arrive spread over the middle of a card.
-	const used = new Map<string, number>();
-	const port = (id: string) => {
-		const n = used.get(id) ?? 0;
-		used.set(id, n + 1);
-		return ((n * 13) % 97) - 48;
-	};
+	// Links leave and arrive spread over a card, in the order of their other ends.
+	const ends = new Map<string, { id: string; x: number }[]>();
+	for (const { line } of routes)
+		for (const [at, other] of [
+			[line.from, line.to],
+			[line.to, line.from],
+		] as const) {
+			const end = { id: line.id, x: centre(cells.get(other)!) };
+			if (ends.has(at)) ends.get(at)!.push(end);
+			else ends.set(at, [end]);
+		}
+	const offsets = new Map<string, number>();
+	const gap = (id: string) => Math.min(44, 110 / ends.get(id)!.length);
+	for (const [at, list] of ends)
+		list.sort((a, b) => a.x - b.x).forEach((end, i) =>
+			offsets.set(
+				`${at} ${end.id}`,
+				(i - (list.length - 1) / 2) * gap(at),
+			),
+		);
+	const labels = new Map<string, Placed>();
 	for (const r of routes) {
 		const a = cells.get(r.line.from)!;
 		const b = cells.get(r.line.to)!;
-		const ax = centre(a) + port(r.line.from);
-		const bx = centre(b) + port(r.line.to);
+		const ax = centre(a) + offsets.get(`${r.line.from} ${r.line.id}`)!;
+		// A little aside, so that it isn't taken for a line from the card across.
+		const bx =
+			centre(b) +
+			offsets.get(`${r.line.to} ${r.line.id}`)! +
+			(r.gutter === undefined ? 0 : 7);
 		const ay = rowY[row(a)]! + (r.out > row(a) ? CARD.height : 0);
 		const by = rowY[row(b)]! + (r.into > row(b) ? CARD.height : 0);
 		const y1 = laneY(r.out, r.lane);
@@ -258,6 +279,14 @@ export function layout(
 				Math.abs(y2 - y1) +
 				Math.abs(gx - bx) +
 				Math.abs(by - y2);
+		}
+		const atFrom = gap(r.line.from) > gap(r.line.to);
+		if (Math.max(gap(r.line.from), gap(r.line.to)) >= 36) {
+			const below = atFrom ? r.out > row(a) : r.into > row(b);
+			labels.set(r.line.id, {
+				x: (atFrom ? ax : bx) + 6,
+				y: (atFrom ? ay : by) + (below ? 17 : -9),
+			});
 		}
 		paths.set(r.line.id, d);
 		lengths.set(r.line.id, length);
@@ -279,6 +308,7 @@ export function layout(
 	return {
 		boxes,
 		paths,
+		labels,
 		lengths,
 		bands,
 		channels: channelHeight,

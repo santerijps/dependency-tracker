@@ -147,6 +147,52 @@ button {
 	color: var(--mut);
 	font-size: 13px;
 }
+button.found {
+	display: block;
+	width: 100%;
+	padding: 6px 16px;
+	border: 0;
+	background: none;
+	text-align: left;
+}
+button.found:hover {
+	background: var(--accbg);
+}
+.found small {
+	display: block;
+}
+.only {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 12px;
+	background: var(--accbg);
+	border-bottom: 1px solid var(--line);
+}
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 10px;
+	border: 1px solid var(--acc);
+	border-radius: 8px;
+	background: var(--card);
+	font-weight: 600;
+}
+.chip button {
+	width: 24px;
+	height: 24px;
+	margin-right: -6px;
+	padding: 0;
+	border: 0;
+	background: none;
+}
+.acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
 .link-btn {
 	border: 0;
 	background: none;
@@ -298,6 +344,23 @@ button {
 	stroke: var(--ink);
 }
 .picked .ln:not(.hot) {
+	opacity: 0.1;
+}
+.count {
+	font-size: 12px;
+	font-weight: 600;
+	fill: var(--other);
+	stroke: var(--cv);
+	stroke-width: 4;
+	paint-order: stroke;
+}
+.count.met {
+	fill: var(--met);
+}
+.count.blk {
+	fill: var(--block);
+}
+.picked .count:not(.hot) {
 	opacity: 0.1;
 }
 .arrow-met {

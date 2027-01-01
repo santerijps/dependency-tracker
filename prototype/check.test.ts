@@ -87,3 +87,45 @@ test("no cards overlap, and no line passes behind a card", () => {
 		}
 	}
 });
+
+test("showing only one node gives all its links, and little else", () => {
+	const none = {
+		hiddenTypes: new Set<string>(),
+		hiddenRels: new Set<string>(),
+	};
+	const sizes: number[] = [];
+	for (const n of data.nodes) {
+		const s = model.show({
+			...none,
+			levels: new Set(),
+			opened: new Set(),
+			closed: new Set(),
+			only: new Set([n.id]),
+		});
+		sizes.push(s.nodes.length);
+		const inside = model.inside(n.id);
+		const expected = data.links.filter((l) =>
+			l.rel === "contains"
+				? l.from === n.id || l.to === n.id
+				: inside.has(l.from) !== inside.has(l.to),
+		);
+		const drawn = new Set(s.lines.flatMap((l) => l.links.map((x) => x.id)));
+		expect(drawn).toEqual(new Set(expected.map((l) => l.id)));
+		expect(s.lines.every((l) => l.from === n.id || l.to === n.id)).toBe(
+			true,
+		);
+		const shown = new Set(s.nodes.map((x) => x.id));
+		expect(s.lines.every((l) => shown.has(l.from) && shown.has(l.to))).toBe(
+			true,
+		);
+	}
+	sizes.sort((a, b) => a - b);
+	console.log(
+		"nodes shown: median",
+		sizes[1000],
+		"95%",
+		sizes[1900],
+		"most",
+		sizes[1999],
+	);
+});
