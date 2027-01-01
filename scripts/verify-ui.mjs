@@ -1066,7 +1066,8 @@ const FLOWS = {
 		await t.page.keyboard.press("Escape");
 		await t.sees("0 of 2,000", t.page.locator(".foot"));
 		await t.shot("asks");
-		await t.button("Show them anyway").click();
+		// The click lasts until all are drawn: seconds on a busy machine, as the app warns.
+		await t.button("Show them anyway").click({ timeout: 15000 });
 		await t.page.locator(".card").first().waitFor({ timeout: 10000 });
 		await t.shot("everything");
 		for (const menu of ["Types", "Relationships"]) {
