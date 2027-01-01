@@ -1058,8 +1058,12 @@ const FLOWS = {
 		await t.button("Back to the map").click();
 		await t.filter("Levels");
 		await t.button("Show all levels").click();
-		await t.page.keyboard.press("Escape");
 		await t.sees("2,000 nodes at once");
+		expect(
+			(await t.page.locator(".card").count()) === 0,
+			"no nodes to be drawn before the answer",
+		);
+		await t.page.keyboard.press("Escape");
 		await t.sees("0 of 2,000", t.page.locator(".foot"));
 		await t.shot("asks");
 		await t.button("Show them anyway").click();

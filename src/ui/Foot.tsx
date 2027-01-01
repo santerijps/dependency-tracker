@@ -16,7 +16,8 @@ export function Foot() {
 	const { zoomIn, zoomOut } = useReactFlow();
 	const zoom = useViewportStore((s) => s.transform[2]);
 	const all = Object.keys(ws.nodes).length;
-	const asking = useStore((s) => asksFirst(shown.nodes.length, s.agreed));
+	const agreed = useStore((s) => s.agreed);
+	const asking = asksFirst(shown.nodes.length, agreed);
 	const unseen = asking ? ev.blocked.size : shown.blockedOutOfSight;
 	let warnings = 0;
 	for (const s of ev.links.values()) if (s === "warning") warnings++;

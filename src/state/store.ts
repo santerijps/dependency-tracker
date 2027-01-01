@@ -179,6 +179,10 @@ export function setState(
 }
 
 /** Subscribe a component to part of the state; it re-renders only when that part changes. */
+/**
+ * A part of the state. The selector may only use the state: with a changing value from the
+ * component, the result would be out of date until the state changes again.
+ */
 export function useStore<T>(selector: (s: AppState) => T): T {
 	const [value, setValue] = useState(() => selector(state));
 	const selectorRef = useRef(selector);

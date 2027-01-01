@@ -215,7 +215,8 @@ export function Canvas() {
 		setResized((n) => n + 1);
 	}, [choice]);
 
-	const asking = useStore((s) => asksFirst(shown.nodes.length, s.agreed));
+	const agreed = useStore((s) => s.agreed);
+	const asking = asksFirst(shown.nodes.length, agreed);
 
 	const lines = useMemo(() => drawnLines(shown, choice), [shown, choice]);
 	const { input, plan, views } = useMemo(() => {
