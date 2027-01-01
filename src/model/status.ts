@@ -38,10 +38,10 @@ export interface Evaluation {
 	cyclic: Set<string>;
 	/**
 	 * Nodes whose status says done but with unfinished nodes that count towards
-	 * them, and those. Such a node counts as partly done.
+	 * them, and those. Such a node counts as in progress.
 	 */
 	unfinished: Map<string, string[]>;
-	/** How finished each node is: met (done), warning (partly), blocked (not done), unknown (no status). */
+	/** How finished each node is: met (done), warning (in progress), blocked (not started), unknown (no status). */
 	progress: Map<string, LinkState>;
 	/**
 	 * 0 to 100: the mean of the distinct bottom nodes below the node, those with
@@ -104,7 +104,7 @@ const MEANING_STATE: Record<StatusMeaning, LinkState> = {
 };
 
 /**
- * What a target's progress means for a link to it. Partly done is not enough:
+ * What a target's progress means for a link to it. In progress is not enough:
  * the dependent waits until the target is done. Only a rule can give a warning.
  */
 function linkState(progress: LinkState): LinkState {
@@ -191,7 +191,7 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	const counted = (id: string) => idx.counted.get(id) ?? [];
 
 	// How finished each node is. A node can only be done when what counts towards
-	// it is: one marked done with unfinished parts counts as partly done. Parts
+	// it is: one marked done with unfinished parts counts as in progress. Parts
 	// with no status at all don't hold it back.
 	const satisfaction = new Map<string, LinkState>();
 	const unfinished = new Map<string, string[]>();

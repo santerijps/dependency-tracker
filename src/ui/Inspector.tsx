@@ -12,14 +12,7 @@ import {
 	statusType,
 } from "../model/schema";
 import { type Evaluation, statusOption } from "../model/status";
-import type {
-	GraphNode,
-	Link,
-	NodeType,
-	PropertyDef,
-	PropertyValue,
-	Workspace,
-} from "../model/types";
+import type { GraphNode, Link, NodeType, Workspace } from "../model/types";
 import {
 	commit,
 	createNode,
@@ -50,26 +43,9 @@ import {
 	pathLabel,
 	StatePill,
 } from "./panelParts";
+import { openInside, statusLimits } from "./statusLimits";
 import { EndpointTitle, SpecSections } from "./SpecView";
 import { TypeChip } from "./TypeChip";
-
-/** Done options can't be chosen while something that counts towards it is unfinished; says why. */
-function statusLimits(
-	prop: PropertyDef,
-	value: PropertyValue | undefined,
-	openKids: string[],
-): { disabled: string[]; note?: string } | undefined {
-	if (!openKids.length) return undefined;
-	const done = (prop.options ?? []).filter((o) => o.meaning === "done");
-	if (!done.length) return undefined;
-	const isDone = done.some((o) => o.id === value);
-	return {
-		disabled: done.map((o) => o.id),
-		note: isDone
-			? `Counts as partly done until these are done: ${names(openKids)}.`
-			: `Can’t be ${done[0]!.label} until these are: ${names(openKids)}.`,
-	};
-}
 
 /** The node's types, in order, with what is needed to change them. */
 function TypesField({ ws, node }: { ws: Workspace; node: GraphNode }) {
@@ -461,13 +437,7 @@ function NodeEditor({ id }: { id: string }) {
 	if (!node) return null;
 	const types = nodeTypes(ws, node);
 	const status = statusType(ws, node);
-	// What counts towards this node and isn't done keeps it from being done.
-	const openKids = (idx.counted.get(id) ?? [])
-		.filter((k) => {
-			const p = ev.progress.get(k);
-			return p === "warning" || p === "blocked";
-		})
-		.map((k) => name(ws, k));
+	const openKids = openInside(ws, idx, ev, id);
 	const kids = kidsOf(idx, id);
 	const edit = (
 		patch: { name?: string; description?: string },

@@ -2,11 +2,13 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useEffect } from "preact/hooks";
 import {
 	cancelLinking,
+	linkAs,
 	createNode,
 	getState,
 	redo,
 	removeLink,
 	openModel,
+	openSearch,
 	leaveOnly,
 	mapOf,
 	showOnly,
@@ -24,6 +26,7 @@ import {
 	useStore,
 	zoomTo,
 } from "../state/store";
+import { relationshipList } from "../model/relationships";
 import { Canvas } from "./Canvas";
 import {
 	Dialogs,
@@ -126,14 +129,21 @@ function useShortcuts() {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			const s = getState();
+			// One that was closed just now may not have said so yet.
+			const inDialog =
+				s.dialog && document.querySelector("dialog[open]") !== null;
 			const mod = e.metaKey || e.ctrlKey;
 			const key = e.key.toLowerCase();
-			if (mod && key === "k" && !e.shiftKey && !e.altKey) {
+			const find = mod && !e.altKey && key === "k" && !e.shiftKey;
+			const command = mod && !e.altKey && key === "p" && e.shiftKey;
+			if (find || command) {
 				e.preventDefault();
-				if (!s.dialog) setState({ dialog: { kind: "search" } });
+				// The Model dialog saves as you go, so it can make way.
+				if (!inDialog || s.dialog?.kind === "model")
+					openSearch(command ? ">" : undefined);
 				return;
 			}
-			if (s.dialog || isTyping(e.target)) return;
+			if (inDialog || isTyping(e.target)) return;
 			const card = focusedNode(e.target);
 			const cardId = card?.dataset.id;
 			const edge =
@@ -168,8 +178,13 @@ function useShortcuts() {
 				else if (s.linking) cancelLinking();
 				else if (s.selection) setState({ selection: null });
 				else if (s.choice.only) leaveOnly();
-			} else if (e.key === "/") setState({ dialog: { kind: "search" } });
-			else if (e.key === "?") setState({ dialog: { kind: "shortcuts" } });
+			} else if (e.key === "/") openSearch();
+			else if (e.key === ">") openSearch(">");
+			else if (s.linking && /^[1-9]$/.test(e.key)) {
+				const rel = relationshipList(s.ws)[Number(e.key) - 1];
+				if (rel) linkAs(rel.id);
+			} else if (e.key === "?")
+				setState({ dialog: { kind: "shortcuts" } });
 			else if (e.key === "\\") togglePanel();
 			else if (key === "f") toggleChrome();
 			else if (key === "c") toTopLevel();

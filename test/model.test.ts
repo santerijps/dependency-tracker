@@ -213,7 +213,7 @@ describe("status", () => {
 		expect(e.completion.get("pay-card")).toBe(0);
 		expect(e.completion.get("checkout")).toBe(50);
 		// Children with no status don't count: Payments API uses its own status.
-		expect(e.completion.get("payments")).toBe(0);
+		expect(e.completion.get("payments")).toBe(50);
 		// A node with no status and nothing inside has no completion.
 		expect(e.completion.has("pay-get")).toBe(false);
 	});

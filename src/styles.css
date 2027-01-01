@@ -1834,6 +1834,37 @@ textarea.input {
 	box-shadow: var(--shadow);
 	font-size: 14px;
 	white-space: nowrap;
+	width: max-content;
+	max-width: calc(100% - 20px);
+}
+
+/* Where the panel lies over the map, the hint stays beside it. */
+@media (max-width: 900px) {
+	.canvas:has(~ .panel) .hint {
+		--free: calc(100% - min(380px, 90vw));
+		left: calc(var(--free) / 2);
+		max-width: calc(var(--free) - 20px);
+		flex-wrap: wrap;
+		border-radius: 14px;
+	}
+}
+
+.hint-name {
+	min-width: 0;
+	max-width: 200px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.hint .input.sm {
+	min-width: 90px;
+	max-width: 190px;
+}
+
+.hint > .btn,
+.hint > .icon,
+.hint > [role="status"] {
+	flex: none;
 }
 
 .hint > .icon {
@@ -1974,7 +2005,8 @@ kbd {
 
 .field-label .tag,
 .node-types .tag,
-.tl .tag {
+.tl .tag,
+.res .tag {
 	font-style: normal;
 	font-size: 11.5px;
 	color: var(--mut);
@@ -3144,6 +3176,46 @@ table.pt {
 
 .res.on {
 	background: var(--accbg);
+}
+
+.res[aria-disabled] {
+	cursor: default;
+	color: var(--mut);
+}
+
+.res-icon {
+	flex: none;
+	width: 16px;
+	height: 16px;
+}
+
+.res-icon .icon {
+	display: block;
+	width: 16px;
+	height: 16px;
+	color: var(--mut);
+}
+
+.res-name .tag {
+	margin-left: 8px;
+}
+
+.res .res-why {
+	white-space: normal;
+}
+
+.res-keys {
+	flex: none;
+	display: flex;
+	gap: 4px;
+}
+
+.pal .pal-step {
+	flex: none;
+	margin: 0;
+	padding: 10px 16px 2px;
+	font-size: 14px;
+	overflow-wrap: anywhere;
 }
 
 .res .chip {

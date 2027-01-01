@@ -117,11 +117,14 @@ can't be deleted.
 ### Status
 
 - A type may mark one dropdown (single enum) property as its **status property**.
-- Each option of it counts as **done**, **partly done** or **not done**. An option may have no meaning
-  yet; the type editor warns about it.
+- Each option of it counts as **not started**, **in progress** or **done**. Only done unblocks what depends on the
+  node; the other two differ in completion (0% and 50%). An option may have no meaning yet; the type editor warns
+  about it.
+- A dropdown that becomes the status while nobody has named its options gets "Not started", "In progress" and "Done",
+  each counting as what it says.
 - The meaning, not the label, decides everything below. In the type editor the meaning follows common
   names ("Done", "In progress", "To do") until the user picks another. Other new options start without a
-  meaning. An option with a name like "Done" that counts as not done gets a warning.
+  meaning. An option with a name like "Done" that counts as not started gets a warning.
 - Only one type gives a node its status: the first of its types that has a status property. The status
   properties of its other types are ordinary properties, even while the first one is empty. Putting another
   type first can therefore change the status.
@@ -138,7 +141,7 @@ The first of these that applies decides the state of a link that can block:
 2. The link has its own rules → the first that matches, or else its own fallback, or else the second node's
    progress. The relationship's rules are then not used.
 3. The relationship has rules → the first that matches, or else its fallback.
-4. The second node's progress: done → **ready**, partly done or not done → **blocked**, unknown → **unknown**.
+4. The second node's progress: done → **ready**, in progress or not started → **blocked**, unknown → **unknown**.
 
 - A **warning** comes only from a rule or a fallback. It doesn't block, but it isn't ready either.
 - An **unknown** link is neutral: it doesn't block and isn't counted.
@@ -157,7 +160,7 @@ A relationship that can block, and each of its links, can have an ordered list o
   property of the first node (e.g. `target.version ≥ dependent.minVersion`). On a link, the properties of all
   the nodes' types can be used; on a relationship, those of every type it may connect, grouped by type. A
   property that the node doesn't have counts as empty.
-- One clause works for any type: the second node's **progress** is done, partly done, not done or unknown.
+- One clause works for any type: the second node's **progress** is done, in progress, not started or unknown.
 - Operators by property kind; "is empty" and "is set" work on every kind:
 
 | Kind         | Other operators                                 |
@@ -195,17 +198,17 @@ A relationship that can block, and each of its links, can have an ordered list o
 “Children” here are the nodes linked by a relationship that counts, such as `contains`. Every node has one
 progress, worked out from the bottom up. The first row that fits decides:
 
-| Node                                                   | Progress    |
-| ------------------------------------------------------ | ----------- |
-| Status is not done                                     | not done    |
-| Status is partly done                                  | partly done |
-| Status is done, and a child is partly done or not done | partly done |
-| Status is done otherwise                               | done        |
-| No status, and a child is not done                     | not done    |
-| No status, and a child is partly done                  | partly done |
-| No status, and a child is unknown                      | unknown     |
-| No status, and every child is done                     | done        |
-| No status and no children                              | unknown     |
+| Node                                                      | Progress    |
+| --------------------------------------------------------- | ----------- |
+| Status is not started                                     | not started |
+| Status is in progress                                     | in progress |
+| Status is done, and a child is in progress or not started | in progress |
+| Status is done otherwise                                  | done        |
+| No status, and a child is not started                     | not started |
+| No status, and a child is in progress                     | in progress |
+| No status, and a child is unknown                         | unknown     |
+| No status, and every child is done                        | done        |
+| No status and no children                                 | unknown     |
 
 - So a node's own status wins over its children, except that it can't be done before they are. Unknown
   children don't hold it back.
@@ -217,7 +220,7 @@ progress, worked out from the bottom up. The first row that fits decides:
 ### Completion
 
 - The mean of the distinct _bottom nodes_: those below the node with a measured status and no measured children
-  of their own. Done is 100%, partly done 50%, not done 0%. Each counts once, however many ways it is reached.
+  of their own. Done is 100%, in progress 50%, not started 0%. Each counts once, however many ways it is reached.
 - A node without any uses its own status. Without that there is nothing to measure, and nothing is shown.
 - Completion never decides blocking; progress does.
 
@@ -352,6 +355,9 @@ are already shown where possible. If a type filter hides one, that type is turne
 
 - **Link:** choose the first node, the second and the relationship. The last one used is suggested, and those that
   can't be used for these two are listed with the reason. Dragging from the dot on a card does the same.
+- **Link mode** (`L`) shows the relationship of the new link. `1` to `9` choose another one, before or after the
+  first node: the built-in ones first, then the user's own in the order they were made. So `L` `1` is "contains" and
+  `L` `2` is "depends on". One that was chosen isn't replaced when it doesn't fit; the app says why instead.
 - **Node form:** "Part of" lists the homes, to add or remove.
 - **Add inside** makes a node with a `contains` link from the selected one.
 - **Model** has the tabs Levels, Types and Relationships. Long lists are searchable, and levels can be
@@ -359,10 +365,20 @@ are already shown where possible. If a type filter hides one, that type is turne
 - Arrow keys: left and right within a row, up and down along homes and contents. Lines can be reached with `Tab`.
 - Undo/redo for every change (`Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z`).
 
-## Search
+## Search and commands
 
-- `/` or `Ctrl/⌘+K` opens a search palette matching names, descriptions and property values.
-- Choosing a result opens one way down to it, selects it and zooms to it. `Shift+Enter` shows only that node.
+- `/` or `Ctrl/⌘+K` opens a palette matching the names, descriptions and property values of nodes, and the names
+  of commands. `Ctrl/⌘+Shift+P` or `>` opens it with `>` typed, which finds only commands.
+- Choosing a node opens one way down to it, selects it and zooms to it. `Shift+Enter` shows only that node.
+- There is a command for nearly everything else that the app can do: nodes and their types, homes and properties, links
+  of each relationship in both directions, what the map shows, views, levels, types, relationships and
+  workspaces. What takes a form, such as rules and the settings of a type, is opened by one. A new feature comes with its command.
+- Commands for a node or link are about the selected one, which is named beside them. With nothing selected they ask
+  for it first.
+- A command asks for what it needs in the same palette, one question at a time. `Backspace` in an empty field goes back. What
+  can't be chosen is listed with the reason, and a value that doesn't fit isn't accepted.
+- Words can be typed in any order and in part: "link dep" finds "Link: depends on…".
+- What a command did where it can't be seen is said in a message, with Undo.
 
 ## Workspaces
 

@@ -1,5 +1,12 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { type ModelTab, redo, setState, undo, useStore } from "../state/store";
+import {
+	getState,
+	type ModelTab,
+	redo,
+	setState,
+	undo,
+	useStore,
+} from "../state/store";
 import { Icon } from "./icons";
 import { LevelsTab } from "./LevelsTab";
 import { RelationshipsTab } from "./RelationshipsTab";
@@ -37,7 +44,10 @@ export function ModelDialog({
 			ref={ref}
 			class="modal types"
 			aria-labelledby="model-title"
-			onClose={close}
+			onClose={() => {
+				// The palette may have taken its place.
+				if (getState().dialog?.kind === "model") close();
+			}}
 			onKeyDown={(e) => {
 				const t = e.target as HTMLElement;
 				if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;

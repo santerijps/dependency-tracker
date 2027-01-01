@@ -67,7 +67,7 @@ as "deploys after", and agree on it first.
 | `notDone` | blocked                         |
 
 - If the sources don't give a status, leave the value out. The app shows it as unknown. Don't guess.
-- A node marked done counts as partly done while anything it contains is unfinished.
+- A node marked done counts as in progress while anything it contains is unfinished.
 
 **Keep facts and guesses apart.**
 
@@ -95,8 +95,8 @@ export it again.
 
 ## Example
 
-A complete file. Its checkout is blocked, because it depends on a payments service that is only partly
-done.
+A complete file. Its checkout is blocked, because it depends on a payments service that is still in
+progress.
 
 ```json
 {

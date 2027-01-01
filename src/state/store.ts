@@ -13,6 +13,7 @@ import {
 import agentGuide from "../../docs/agent-guide.md" with { type: "text" };
 import { checkWorkspaceFile, type FileCheck } from "../model/check";
 import { serializeWorkspace } from "../model/file";
+import { chosenLevels, levelId } from "../model/levels";
 import { goesWith, type GraphIndex, indexGraph } from "../model/graph";
 import {
 	circleText,
@@ -26,6 +27,7 @@ import {
 	cleanChoice,
 	close,
 	open as openContents,
+	setLevels,
 	reveal as revealIn,
 	show,
 	type Shown,
@@ -34,7 +36,7 @@ import {
 import { sampleWorkspace } from "../model/sample";
 import { defaultTypeIds } from "../model/schema";
 import { evaluate, type Evaluation } from "../model/status";
-import type { Link, Workspace } from "../model/types";
+import type { LevelChoice, Link, View, Workspace } from "../model/types";
 import type { OldWorkspace } from "../model/upgrade";
 import {
 	deleteOld,
@@ -68,7 +70,8 @@ export type Dialog =
 	  }
 	| { kind: "deleteOld" }
 	| { kind: "view"; id?: string }
-	| { kind: "search" }
+	/** The palette; a query that starts with ">" finds only commands. */
+	| { kind: "search"; query?: string; seq: number }
 	| { kind: "importReport"; fileName: string; check: FileCheck }
 	| { kind: "openapi"; targetId?: string }
 	| { kind: "endpoint"; id: string }
@@ -114,8 +117,11 @@ export interface AppState {
 	focus: { ids?: string[]; seq: number } | null;
 	/** Keep this node where it is on screen through the next layout. */
 	anchor: string | null;
-	/** Link mode: the next node clicked is linked to `from`. */
-	linking: { from?: string } | null;
+	/**
+	 * Link mode: the next node clicked is linked to `from`, with this relationship
+	 * or, until one is chosen, the one used last.
+	 */
+	linking: { from?: string; relationshipId?: string } | null;
 	toast: Toast | null;
 	dialog: Dialog;
 	/** A node whose name field should take focus (just created). */
@@ -469,6 +475,11 @@ export async function deleteCurrent(): Promise<void> {
 		await createWorkspace(emptyWorkspace("My workspace"));
 }
 
+/** Opens the hidden file picker that imports a workspace JSON file. */
+export function pickImportFile(): void {
+	document.getElementById("import-file")?.click();
+}
+
 function download(ws: Workspace | OldWorkspace, suffix = ""): void {
 	const blob = new Blob([serializeWorkspace(ws)], {
 		type: "application/json",
@@ -570,6 +581,53 @@ export function setChoice(change: (c: Choice, ws: Workspace) => Choice): void {
 	}));
 }
 
+/** Chooses levels, as in the menu. */
+export function chooseLevels(levels: LevelChoice): void {
+	setChoice((c) => setLevels(c, levels));
+	setState({ trail: [] });
+}
+
+/** Shows or hides the level at a position. */
+export function toggleLevel(at: number): void {
+	const { ws, choice } = state;
+	const next = chosenLevels(ws, mapOf(ws, choice).choice.levels);
+	if (!next.delete(at)) next.add(at);
+	chooseLevels({
+		only: [...next].sort((a, b) => a - b).map((i) => levelId(ws, i)),
+	});
+}
+
+type Filter = "hiddenTypeIds" | "hiddenRelationshipIds";
+
+/** Shows or hides one type or relationship. */
+export function toggleFilter(filter: Filter, id: string): void {
+	setChoice((c) => ({
+		...c,
+		[filter]: c[filter].includes(id)
+			? c[filter].filter((x) => x !== id)
+			: [...c[filter], id],
+	}));
+}
+
+/** Hides every type or relationship but one. */
+export function filterOnly(filter: Filter, id: string): void {
+	setChoice((c, ws) => ({
+		...c,
+		[filter]: Object.keys(
+			filter === "hiddenTypeIds" ? ws.types : ws.relationships,
+		).filter((x) => x !== id),
+	}));
+}
+
+export function openView(view: View): void {
+	setChoice((c) => ({
+		...setLevels(c, view.levels),
+		hiddenTypeIds: view.hiddenTypeIds,
+		hiddenRelationshipIds: view.hiddenRelationshipIds,
+	}));
+	setState({ trail: [] });
+}
+
 /** The type and relationship filters are turned off. */
 export function clearFilters(): void {
 	setChoice((c) => ({
@@ -662,6 +720,16 @@ export function leaveOnly(toMap = false): void {
 			peek: null,
 			...zoomRequest(),
 		};
+	});
+}
+
+let searchSeq = 0;
+
+/** Opens the palette; with `query` ">", for commands only. */
+export function openSearch(query?: string): void {
+	setState({
+		dialog: { kind: "search", query, seq: ++searchSeq },
+		peek: null,
 	});
 }
 
@@ -764,12 +832,12 @@ export function togglePanel(): void {
 }
 
 /** Makes a node, inside another or not, and shows its form. */
-export function createNode(homeId?: string): void {
-	const [next, id] = addNode(
-		state.ws,
-		{ typeIds: defaultTypeIds(state.ws) },
-		homeId,
-	);
+export function createNode(homeId?: string, typeId?: string): void {
+	const typeIds = new Set([
+		...(typeId ? [typeId] : []),
+		...defaultTypeIds(state.ws),
+	]);
+	const [next, id] = addNode(state.ws, { typeIds: [...typeIds] }, homeId);
 	commit(next);
 	setState((s) => {
 		const { choice, shown } = mapOf(s.ws, s.choice);
@@ -816,6 +884,22 @@ export function startLinking(): void {
 	});
 }
 
+/** The relationship that new links get unless another is chosen: the last one used. */
+export function usualRelationship(ws: Workspace): string {
+	const last = readSetting<string | undefined>(
+		`relationship:${ws.id}`,
+		undefined,
+	);
+	return last && ws.relationships[last] ? last : DEPENDS_ON;
+}
+
+/** Chooses the relationship in link mode. Kept for the links after it. */
+export function linkAs(relationshipId: string): void {
+	if (!state.linking || !state.ws.relationships[relationshipId]) return;
+	rememberRelationship(relationshipId);
+	setState({ linking: { ...state.linking, relationshipId } });
+}
+
 export function cancelLinking(): void {
 	setState({ linking: null });
 }
@@ -838,13 +922,13 @@ export function problemText(ws: Workspace, problem: LinkProblem): string {
 
 /** The relationship for a new link: the last one used here, if it allows these types. */
 function relationshipFor(ws: Workspace, from: string, to: string): string {
-	const last = readSetting<string | undefined>(
-		`relationship:${ws.id}`,
-		undefined,
-	);
-	const order = [last, DEPENDS_ON, ...Object.keys(ws.relationships)];
+	const order = [
+		usualRelationship(ws),
+		DEPENDS_ON,
+		...Object.keys(ws.relationships),
+	];
 	const fits = order.find((id) => {
-		const rel = id && ws.relationships[id];
+		const rel = ws.relationships[id];
 		return rel && !typeProblem(ws, rel, from, to);
 	});
 	return fits ?? RELATES_TO;
@@ -890,8 +974,20 @@ export function whyNot(
 
 /** A node was clicked while in link mode. */
 export function linkClick(id: string): void {
-	const from = state.linking?.from;
-	if (!from)
-		setState({ linking: { from: id }, selection: { kind: "node", id } });
-	else link(from, id);
+	const { from, relationshipId } = state.linking ?? {};
+	if (!from) {
+		setState({
+			linking: { from: id, relationshipId },
+			selection: { kind: "node", id },
+		});
+		return;
+	}
+	const { ws } = state;
+	const usual = usualRelationship(ws);
+	const used = relationshipId ?? relationshipFor(ws, from, id);
+	link(from, id, used);
+	if (!relationshipId && used !== usual && state.ws !== ws)
+		showToast(
+			`“${wording(ws.relationships[usual])}” doesn’t go between these, so it is “${wording(ws.relationships[used])}”.`,
+		);
 }

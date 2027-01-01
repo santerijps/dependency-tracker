@@ -63,6 +63,12 @@ export function isBuiltIn(id: string): boolean {
 	return BUILT_IN.some((r) => r.id === id);
 }
 
+/** The built-in ones, then the user's own in the order they were made. */
+export function relationshipList(ws: Workspace): Relationship[] {
+	const own = Object.values(ws.relationships).filter((r) => !isBuiltIn(r.id));
+	return [...BUILT_IN.flatMap((r) => ws.relationships[r.id] ?? []), ...own];
+}
+
 /** What a built-in one always does, whatever a file says. */
 export function fixedParts(
 	id: string,

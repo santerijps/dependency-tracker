@@ -5,7 +5,7 @@ import type {
 	StatusMeaning,
 } from "../model/types";
 
-/** CSS class for a status pill. "Not done" is neutral: only blocking is red. */
+/** CSS class for a status pill. "Not started" is neutral: only blocking is red. */
 export function meaningClass(meaning: StatusMeaning | undefined): string {
 	if (meaning === "done") return "met";
 	if (meaning === "partial") return "warn";
@@ -79,6 +79,13 @@ export function formatValue(
 				: String(value);
 	}
 }
+
+/** The key that goes with letters for shortcuts, as it is written on the keyboard. */
+export const MOD =
+	typeof navigator !== "undefined" &&
+	/Mac|iPhone|iPad/.test(navigator.platform)
+		? "⌘"
+		: "Ctrl";
 
 export function pct(n: number): string {
 	return `${Math.round(n)}%`;

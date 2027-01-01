@@ -14,11 +14,13 @@ Press `?` in the app for the full list.
 
 | Keys                         | What it does                                   |
 | ---------------------------- | ---------------------------------------------- |
-| `/` or `Ctrl/⌘+K`            | Search every node, including hidden ones       |
+| `/` or `Ctrl/⌘+K`            | Search every node and command                  |
+| `Ctrl/⌘+Shift+P` or `>`      | Run a command                                  |
 | `Tab`, then arrow keys       | Move between nodes                             |
 | `Enter`                      | Select a node or line; again opens the node    |
 | `O`                          | Show only this node and what it is linked to   |
 | `N` / `L`                    | New node / link mode                           |
+| `L`, then `1` to `9`         | Link with that relationship                    |
 | `\` / `F`                    | Hide the side panel / the toolbar and controls |
 | `T`                          | Edit levels, types and relationships           |
 | `C`                          | Back to the top level                          |

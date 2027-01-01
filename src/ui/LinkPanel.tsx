@@ -9,7 +9,7 @@ import {
 	wayTo,
 } from "../model/graph";
 import { circleText, effects, wording } from "../model/relationships";
-import { matchingClauses } from "../model/rules";
+import { matchingClauses, PROGRESS_LABEL } from "../model/rules";
 import {
 	type Evaluation,
 	PROGRESS_OF,
@@ -65,15 +65,14 @@ function reason(ws: Workspace, ev: Evaluation, link: Link): string {
 	const target = ws.nodes[link.to];
 	const option = target && statusOption(ws, target);
 	const open = ev.unfinished.get(link.to);
-	const meaning = {
-		done: "done",
-		partial: "partly done",
-		notDone: "not done",
-	} as const;
 	if (option?.meaning && open?.length)
-		return `${noMatch}${to} is marked ${option.label}, but ${open.length} of what counts towards it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as partly done.`;
-	if (option?.meaning)
-		return `${noMatch}${to} is ${option.label} (${meaning[option.meaning]}).`;
+		return `${noMatch}${to} is marked ${option.label}, but ${open.length} of what counts towards it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as in progress.`;
+	if (option?.meaning) {
+		const counts = PROGRESS_LABEL[option.meaning];
+		return option.label.trim().toLowerCase() === counts
+			? `${noMatch}${to} is ${option.label}.`
+			: `${noMatch}${to} is ${option.label}, which counts as ${counts}.`;
+	}
 	if (progress === "unknown")
 		return `${noMatch}${to} has no status, so this can’t be checked.`;
 	return `${noMatch}Based on what counts towards the progress of ${to}.`;

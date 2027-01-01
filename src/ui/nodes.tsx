@@ -26,7 +26,7 @@ export function StatusPill({
 }: {
 	ws: Workspace;
 	node: GraphNode;
-	/** What keeps a node marked done from being done: it counts as partly done. */
+	/** What keeps a node marked done from being done: it counts as in progress. */
 	open?: string[];
 }) {
 	const option = statusOption(ws, node);
@@ -37,7 +37,7 @@ export function StatusPill({
 			class={`pill ${cls}`}
 			title={
 				open?.length
-					? `Marked ${option.label}, but ${open.length} of what counts towards it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as partly done`
+					? `Marked ${option.label}, but ${open.length} of what counts towards it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as in progress`
 					: undefined
 			}
 		>
