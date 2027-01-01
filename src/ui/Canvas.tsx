@@ -15,7 +15,12 @@ import {
 	useState,
 } from "preact/hooks";
 import { layoutCards } from "../map/cards";
-import { CARD_WIDTH, layout, type LayoutInput, type Plan } from "../map/layout";
+import {
+	CARD_WIDTH,
+	keptLayout,
+	type LayoutInput,
+	type Plan,
+} from "../map/layout";
 import {
 	drawnLines,
 	type Line,
@@ -54,7 +59,6 @@ import { BandNode, type CardData, CardNode } from "./nodes";
 const nodeTypes = { card: CardNode, band: BandNode };
 const edgeTypes = { line: LineEdge };
 
-/** Above this many nodes the app asks before it draws them. */
 /** Below this zoom a card shows only its name. */
 const FAR = 0.5;
 /** Room on the left for the names of the levels. */
@@ -219,6 +223,9 @@ export function Canvas() {
 	const asking = asksFirst(shown.nodes.length, agreed);
 
 	const lines = useMemo(() => drawnLines(shown, choice), [shown, choice]);
+	// Most edits change no height or line, so the last plan still holds.
+	const [layoutAll] = useState(keptLayout);
+	const [layoutHot] = useState(keptLayout);
 	const { input, plan, views } = useMemo(() => {
 		void fontsReady; // not read, but the heights below change with it
 		void resized;
@@ -235,8 +242,8 @@ export function Canvas() {
 			aspect: aspect.current,
 			more: lines.length < shown.lines.length,
 		};
-		return { input, plan: layout(input), views };
-	}, [ws, idx, shown, lines, asking, fontsReady, resized]);
+		return { input, plan: layoutAll(input), views };
+	}, [ws, idx, shown, lines, asking, fontsReady, resized, layoutAll]);
 
 	const linkIds = useMemo(
 		() =>
@@ -269,14 +276,24 @@ export function Canvas() {
 			drawn: [...lines, ...extra],
 			// The cards stay where they are; only the lines are laid out again.
 			plan: extra.length
-				? layout({
+				? layoutHot({
 						...input,
 						lines: [...lines, ...extra],
 						channels: plan.channels,
 					})
 				: plan,
 		};
-	}, [shown, lines, input, plan, linkIds, nodeId, manyHomes, choice.only]);
+	}, [
+		shown,
+		lines,
+		input,
+		plan,
+		linkIds,
+		nodeId,
+		manyHomes,
+		choice.only,
+		layoutHot,
+	]);
 	const drawn = hot.plan;
 
 	// ——— Zooming ———
@@ -584,7 +601,11 @@ export function Canvas() {
 				// LAYER alone decides: by default React Flow lifts selected nodes.
 				zIndexMode="manual"
 				elevateNodesOnSelect={false}
-				onNodeMouseEnter={(_, n) => setHovered(n.id)}
+				// Only such nodes show more; for others, nothing is drawn again.
+				onNodeMouseEnter={(_, n) => {
+					const homes = shown.homes.get(n.id)?.length ?? 0;
+					setHovered(homes > MANY_HOMES ? n.id : undefined);
+				}}
 				onNodeMouseLeave={() => setHovered(undefined)}
 				elementsSelectable
 				minZoom={0.02}

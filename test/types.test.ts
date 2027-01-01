@@ -159,6 +159,13 @@ describe("default types", () => {
 		]);
 	});
 
+	test("adding a type that every node has changes nothing", () => {
+		const { ws } = workspace(["service", "tracked"]);
+		const once = addTypeToAll(ws, "tracked");
+		expect(addTypeToAll(once, "tracked")).toBe(once);
+		expect(addTypeToAll(ws, "no such type")).toBe(ws);
+	});
+
 	test("survive an export and import", () => {
 		const { ws, node } = workspace(["service", "tracked"]);
 		const text = serializeWorkspace(ws);

@@ -193,6 +193,20 @@ function rounded(all: Point[]): string {
 	return `${d}L${pts.at(-1)!.join(" ")}`;
 }
 
+/** A `layout` that gives the same plan again while nothing it depends on has changed. */
+export function keptLayout(): (input: LayoutInput) => Plan {
+	let last: { key: string; plan: Plan } | undefined;
+	return (input) => {
+		const key = JSON.stringify({
+			...input,
+			// The map's lines carry their links too, which don't matter here.
+			lines: input.lines.map((l) => [l.id, l.from, l.to, l.home]),
+		});
+		if (last?.key !== key) last = { key, plan: layout(input) };
+		return last.plan;
+	};
+}
+
 export function layout(input: LayoutInput): Plan {
 	const { cells, rows } = wrap(input.cards, input.aspect);
 	const routed = input.lines.filter(

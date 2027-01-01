@@ -1068,9 +1068,12 @@ const FLOWS = {
 
 	async workspaces(t) {
 		await t.sample();
+		await t.select("Web shop");
 		await t.menu();
 		await t.shot("menu");
 		await t.page.keyboard.press("Escape");
+		await t.gone(t.page.locator(".ws-menu .menu"), "the menu after Esc");
+		await t.sees("Web shop", t.panel);
 		await t.menu("Rename");
 		await t.shot("rename");
 		await t.dialog.getByLabel("Name").fill("Renamed shop");

@@ -24,6 +24,7 @@ import {
 	useMap,
 } from "../state/store";
 import { Icon } from "./icons";
+import { useDismiss } from "./useDismiss";
 
 export const LINE_MODES: [LineMode, string, string][] = [
 	["auto", "Automatic", "All, or only those to homes when there are many"],
@@ -69,23 +70,8 @@ function Menu(props: {
 				".filter-pop input, .filter-pop button",
 			)
 			?.focus({ preventScroll: true });
-		const onDown = (e: PointerEvent) => {
-			if (!root.current?.contains(e.target as Node)) close();
-		};
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Escape" || getState().dialog) return;
-			// Only this menu closes; the map keeps its selection.
-			e.stopPropagation();
-			close();
-			root.current?.querySelector<HTMLElement>(".filter-btn")?.focus();
-		};
-		addEventListener("pointerdown", onDown, true);
-		addEventListener("keydown", onKey, true);
-		return () => {
-			removeEventListener("pointerdown", onDown, true);
-			removeEventListener("keydown", onKey, true);
-		};
 	}, [open]);
+	useDismiss(open, root, ".filter-btn", close);
 	const q = query.trim().toLowerCase();
 	const hit = (...texts: string[]) =>
 		texts.some((t) => t.toLowerCase().includes(q));

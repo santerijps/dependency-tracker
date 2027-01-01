@@ -305,9 +305,7 @@ export function updateType(
 /** Deletes the type. Its nodes keep their other types and lose this one's values. */
 export function deleteType(ws: Workspace, id: string): Workspace {
 	if (!ws.types[id]) return ws;
-	let next = ws;
-	for (const node of nodesOfType(ws, id))
-		next = removeNodeType(next, node.id, id);
+	const next = mapNodes(ws, (node) => withoutType(ws, node, id));
 	const types = { ...ws.types };
 	delete types[id];
 	const without = (ids: string[] | undefined) => ids?.filter((t) => t !== id);
@@ -439,6 +437,51 @@ function putNode(ws: Workspace, node: GraphNode): Workspace {
 	return { ...ws, nodes: { ...ws.nodes, [node.id]: node } };
 }
 
+/** The node with one more type; the same node when it has it already. */
+function withType(ws: Workspace, node: GraphNode, typeId: string): GraphNode {
+	const type = ws.types[typeId];
+	if (!type || node.typeIds.includes(typeId)) return node;
+	const typeIds = [...node.typeIds];
+	const at = type.addToNew
+		? -1
+		: typeIds.findIndex((id) => ws.types[id]?.addToNew);
+	typeIds.splice(at < 0 ? typeIds.length : at, 0, typeId);
+	return { ...node, typeIds };
+}
+
+/** The node without the type and its values; the same node when it hasn't got it. */
+function withoutType(
+	ws: Workspace,
+	node: GraphNode,
+	typeId: string,
+): GraphNode {
+	if (!node.typeIds.includes(typeId)) return node;
+	const values = { ...node.values };
+	for (const prop of ws.types[typeId]?.properties ?? [])
+		delete values[prop.id];
+	return {
+		...node,
+		typeIds: node.typeIds.filter((id) => id !== typeId),
+		values,
+	};
+}
+
+/** Changes the nodes that `change` gives another object for, copying the list only once. */
+function mapNodes(
+	ws: Workspace,
+	change: (node: GraphNode) => GraphNode,
+): Workspace {
+	const nodes = { ...ws.nodes };
+	let changed = false;
+	for (const node of Object.values(ws.nodes)) {
+		const next = change(node);
+		if (next === node) continue;
+		nodes[node.id] = next;
+		changed = true;
+	}
+	return changed ? { ...ws, nodes } : ws;
+}
+
 /**
  * Adds a type to the node, keeping all its values. Default types go last, others
  * just before them, so that the most specific types stay first.
@@ -449,14 +492,8 @@ export function addNodeType(
 	typeId: string,
 ): Workspace {
 	const node = ws.nodes[nodeId];
-	const type = ws.types[typeId];
-	if (!node || !type || node.typeIds.includes(typeId)) return ws;
-	const typeIds = [...node.typeIds];
-	const at = type.addToNew
-		? -1
-		: typeIds.findIndex((id) => ws.types[id]?.addToNew);
-	typeIds.splice(at < 0 ? typeIds.length : at, 0, typeId);
-	return putNode(ws, { ...node, typeIds });
+	const next = node && withType(ws, node, typeId);
+	return next && next !== node ? putNode(ws, next) : ws;
 }
 
 /** Takes a type off the node, with the values of that type's properties only. */
@@ -466,15 +503,8 @@ export function removeNodeType(
 	typeId: string,
 ): Workspace {
 	const node = ws.nodes[nodeId];
-	if (!node?.typeIds.includes(typeId)) return ws;
-	const values = { ...node.values };
-	for (const prop of ws.types[typeId]?.properties ?? [])
-		delete values[prop.id];
-	return putNode(ws, {
-		...node,
-		typeIds: node.typeIds.filter((id) => id !== typeId),
-		values,
-	});
+	const next = node && withoutType(ws, node, typeId);
+	return next && next !== node ? putNode(ws, next) : ws;
 }
 
 /** Puts one of the node's types first: it names the node and its status counts. */
@@ -494,10 +524,7 @@ export function putNodeTypeFirst(
 
 /** Adds the type to every node that doesn't have it. */
 export function addTypeToAll(ws: Workspace, typeId: string): Workspace {
-	let next = ws;
-	for (const id of Object.keys(ws.nodes))
-		next = addNodeType(next, id, typeId);
-	return next;
+	return mapNodes(ws, (node) => withType(ws, node, typeId));
 }
 
 export function setValue(

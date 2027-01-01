@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 // @ts-expect-error plain JavaScript, which Node runs for the browser checks too
 import { bigWorkspace } from "../scripts/big-workspace.mjs";
-import { CARD_WIDTH, layout, type LayoutInput } from "../src/map/layout";
+import {
+	CARD_WIDTH,
+	keptLayout,
+	layout,
+	type LayoutInput,
+} from "../src/map/layout";
 import {
 	type Choice,
 	close,
@@ -335,5 +340,49 @@ describe("at full size", () => {
 		// Nodes with more than three homes have none until they are pointed at.
 		const many = [...s.homes].filter(([, h]) => h.length > 3);
 		expect(lines.some((l) => many.some(([id]) => id === l.to))).toBe(false);
+	});
+});
+
+describe("a kept layout", () => {
+	const input: LayoutInput = {
+		cards: ["a", "b"].map((id, level) => ({
+			id,
+			level,
+			sub: 0,
+			height: 64,
+		})),
+		lines: [{ id: "l", from: "a", to: "b", home: false }],
+		strips: [],
+		aspect: 1.5,
+		more: false,
+	};
+
+	test("is the same plan while its input says the same", () => {
+		const kept = keptLayout();
+		const plan = kept(input);
+		expect(plan).toEqual(layout(input));
+		expect(kept(structuredClone(input))).toBe(plan);
+	});
+
+	test("follows every part of its input", () => {
+		const changes: Partial<LayoutInput>[] = [
+			{ cards: input.cards.map((c) => ({ ...c, height: 90 })) },
+			{ cards: input.cards.map((c) => ({ ...c, sub: c.level })) },
+			{ lines: [] },
+			{ lines: [{ id: "l", from: "b", to: "a", home: false }] },
+			{ lines: [{ id: "l", from: "a", to: "b", home: true }] },
+			{ strips: [2] },
+			{ aspect: 0.5 },
+			{ more: true },
+			{ channels: [50, 60, 70] },
+		];
+		for (const change of changes) {
+			const kept = keptLayout();
+			const before = kept(input);
+			const next = { ...input, ...change };
+			const after = kept(next);
+			expect(after).not.toBe(before);
+			expect(after).toEqual(layout(next));
+		}
 	});
 });

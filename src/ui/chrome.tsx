@@ -1,5 +1,5 @@
 import { Fragment, type ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { goesWith } from "../model/graph";
 import { addView, updateView } from "../model/views";
 import {
@@ -44,6 +44,7 @@ import { ModelDialog } from "./ModelDialog";
 import { names } from "./panelParts";
 import { MOD, plural } from "./format";
 import { relationshipList, wording } from "../model/relationships";
+import { useDismiss } from "./useDismiss";
 
 export function Logo() {
 	return (
@@ -91,24 +92,7 @@ function WorkspaceMenu() {
 	const hasOld = useStore((s) => s.hasOld);
 	const [open, setOpen] = useState(false);
 	const root = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		if (!open) return;
-		const onDown = (e: PointerEvent) => {
-			if (!root.current?.contains(e.target as Node)) setOpen(false);
-		};
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") {
-				setOpen(false);
-				root.current?.querySelector<HTMLElement>(".ws")?.focus();
-			}
-		};
-		addEventListener("pointerdown", onDown);
-		addEventListener("keydown", onKey);
-		return () => {
-			removeEventListener("pointerdown", onDown);
-			removeEventListener("keydown", onKey);
-		};
-	}, [open]);
+	useDismiss(open, root, ".ws", () => setOpen(false));
 	const run = (fn: () => void) => () => {
 		setOpen(false);
 		fn();
