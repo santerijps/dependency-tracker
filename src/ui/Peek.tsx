@@ -1,7 +1,7 @@
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { nodeIssues, nodeTypes, statusType } from "../model/schema";
-import { showPeek, useStore } from "../state/store";
+import { derive, showPeek, useStore } from "../state/store";
 import { formatValue } from "./format";
 import { Icon } from "./icons";
 
@@ -11,7 +11,7 @@ const MARGIN = 8;
 /** The quick peek: every property of one node, next to its card. */
 export function Peek() {
 	const peek = useStore((s) => s.peek);
-	const ws = useStore((s) => s.ws);
+	const ws = useStore((s) => derive(s.ws).ev.seen);
 	const ref = useRef<HTMLDivElement>(null);
 	const [pos, setPos] = useState<{ left: number; top: number }>();
 	useLayoutEffect(() => {

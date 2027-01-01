@@ -8,7 +8,14 @@ import {
 	useState,
 } from "preact/hooks";
 import { wayTo } from "../model/graph";
-import { getState, goTo, setState, showOnly, useMap } from "../state/store";
+import {
+	derive,
+	getState,
+	goTo,
+	setState,
+	showOnly,
+	useMap,
+} from "../state/store";
 import { commands, type Item, LIMIT, match, type Step } from "./commands";
 import { plural } from "./format";
 import { Icon } from "./icons";
@@ -67,7 +74,7 @@ export function Palette({ initial = "" }: { initial?: string }) {
 	const only = !step && query.startsWith(">");
 	const q = (only ? query.slice(1) : query).trim();
 	const hits = useMemo(
-		() => (step || only ? [] : searchNodes(ws, q)),
+		() => (step || only ? [] : searchNodes(derive(ws).ev.seen, q)),
 		[ws, q, step, only],
 	);
 	useLayoutEffect(() => {

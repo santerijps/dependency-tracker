@@ -1,37 +1,28 @@
-import type { GraphIndex } from "../model/graph";
+import { statusType } from "../model/schema";
 import type { Evaluation } from "../model/status";
-import type { PropertyDef, PropertyValue, Workspace } from "../model/types";
-import { name, names } from "./panelParts";
+import type { PropertyDef } from "../model/types";
 
-/** What counts towards this node and isn't done: it keeps the node from being done. */
-export function openInside(
-	ws: Workspace,
-	idx: GraphIndex,
-	ev: Evaluation,
-	id: string,
-): string[] {
-	return (idx.counted.get(id) ?? [])
-		.filter((k) => {
-			const p = ev.progress.get(k);
-			return p === "warning" || p === "blocked";
-		})
-		.map((k) => name(ws, k));
-}
-
-/** Done options can't be chosen while something that counts towards it is unfinished; says why. */
+/**
+ * When the node's status follows its children: the options that don't say what
+ * they add up to, which can't be chosen, and why.
+ */
 export function statusLimits(
+	ev: Evaluation,
+	nodeId: string,
 	prop: PropertyDef,
-	value: PropertyValue | undefined,
-	openKids: string[],
-): { disabled: string[]; note?: string } | undefined {
-	if (!openKids.length) return undefined;
-	const done = (prop.options ?? []).filter((o) => o.meaning === "done");
-	if (!done.length) return undefined;
-	const isDone = done.some((o) => o.id === value);
+): { disabled: string[]; note: string } | undefined {
+	const node = ev.seen.nodes[nodeId];
+	if (
+		!ev.follows.has(nodeId) ||
+		statusType(ev.seen, node)?.statusPropertyId !== prop.id
+	)
+		return undefined;
+	const options = prop.options ?? [];
+	const now = options.find((o) => o.id === node?.values[prop.id]);
 	return {
-		disabled: done.map((o) => o.id),
-		note: isDone
-			? `Counts as in progress until these are done: ${names(openKids)}.`
-			: `Can’t be ${done[0]!.label} until these are: ${names(openKids)}.`,
+		disabled: options
+			.filter((o) => !now || o.meaning !== now.meaning)
+			.map((o) => o.id),
+		note: "Follows the statuses of what is in it.",
 	};
 }

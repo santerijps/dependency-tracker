@@ -35,7 +35,7 @@ interface FieldProps {
 	value: PropertyValue | undefined;
 	isStatus: boolean;
 	/** For the status property: options that can't be chosen now, and why. */
-	statusLimits?: { disabled: string[]; note?: string };
+	statusLimits?: { disabled: string[]; note: string };
 	/** Something to know about the property on this node. */
 	hint?: string;
 	onCommit: (value: PropertyValue | undefined) => void;
@@ -188,6 +188,8 @@ function EnumField({
 	const current = options.find((o) => o.id === value);
 	const problem = validate(prop, value);
 	const errId = `${uid}-err`;
+	const off = (id: string) =>
+		id !== value && !!statusLimits?.disabled.includes(id);
 	return (
 		<div class="field">
 			<Label prop={prop} isStatus={isStatus} htmlFor={uid} />
@@ -195,43 +197,36 @@ function EnumField({
 				id={uid}
 				class={`input${problem ? " bad" : ""}`}
 				value={typeof value === "string" ? value : ""}
+				// Nothing else to choose.
+				disabled={
+					!!statusLimits &&
+					options.every((o) => o.id === value || off(o.id))
+				}
 				aria-invalid={problem ? true : undefined}
 				aria-describedby={
-					[
-						problem && errId,
-						(statusLimits?.note || hint) && `${uid}-note`,
-					]
+					[problem && errId, (statusLimits || hint) && `${uid}-note`]
 						.filter(Boolean)
 						.join(" ") || undefined
 				}
 				onChange={(e) => onCommit(e.currentTarget.value || undefined)}
 			>
 				{(!prop.required || isEmpty(value)) && (
-					<option value="">—</option>
+					<option value="" disabled={!!statusLimits}>
+						—
+					</option>
 				)}
 				{!isEmpty(value) && !current && (
 					<option value={String(value)}>(removed option)</option>
 				)}
 				{options.map((o) => (
-					<option
-						key={o.id}
-						value={o.id}
-						disabled={
-							o.id !== value &&
-							statusLimits?.disabled.includes(o.id)
-						}
-					>
+					<option key={o.id} value={o.id} disabled={off(o.id)}>
 						{o.label || "Untitled option"}
 					</option>
 				))}
 			</select>
-			{statusLimits?.note ? (
-				<span class="hint-t warn-t" id={`${uid}-note`}>
-					{statusLimits.note}
-				</span>
-			) : hint ? (
+			{statusLimits || hint ? (
 				<span class="hint-t" id={`${uid}-note`}>
-					{hint}
+					{statusLimits?.note ?? hint}
 				</span>
 			) : (
 				isStatus &&

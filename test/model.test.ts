@@ -13,6 +13,7 @@ import {
 	cyclicLinks,
 	evaluate as run,
 	partsOf,
+	statusOption,
 } from "../src/model/status";
 import type { Link, Workspace } from "../src/model/types";
 
@@ -164,7 +165,29 @@ describe("status", () => {
 		return { ...ws, nodes };
 	};
 
-	test("a parent marked done with unfinished children counts as partly done", () => {
+	const statusOf = (w: Workspace, id: string) => {
+		const { seen } = evaluate(w);
+		return statusOption(seen, seen.nodes[id]!)?.label;
+	};
+
+	test("a parent's status follows its children, at every level", () => {
+		// The sample says that all three are in progress.
+		expect(statusOf(ws, "checkout")).toBe("Planned");
+		expect(statusOf(ws, "search")).toBe("In progress");
+		expect(statusOf(ws, "web")).toBe("In progress");
+		const local = withValues({
+			"pay-card": { "story-status": "done" },
+			guest: { "story-status": "done" },
+		});
+		local.links = withLinks(ws, dep("x", "mobile", "checkout")).links;
+		expect(statusOf(local, "checkout")).toBe("Done");
+		expect(statusOf(local, "web")).toBe("In progress");
+		const e = evaluate(local);
+		expect(e.links.get("x")).toBe("met");
+		expect(e.workability.has("checkout")).toBe(false);
+	});
+
+	test("some done and the rest not started is in progress, whatever the parent says", () => {
 		const local = withValues({
 			checkout: { "feature-status": "done" },
 			guest: { "story-status": "done" },
@@ -174,41 +197,86 @@ describe("status", () => {
 			ws.links["pay-card--payments"]!,
 			dep("x", "mobile", "checkout"),
 		).links;
+		expect(statusOf(local, "checkout")).toBe("In progress");
 		const e = evaluate(local);
-		expect(e.unfinished.get("checkout")).toEqual(["pay-card"]);
 		expect(e.links.get("x")).toBe("blocked");
-		// Its workability comes from what's left inside: Pay with card is blocked.
 		expect(e.workability.get("checkout")).toBe(0);
+		// What was stored isn't touched, so it is back without the children.
+		expect(local.nodes.checkout!.values["feature-status"]).toBe("done");
+		expect(statusOf({ ...local, links: {} }, "checkout")).toBe("Done");
 	});
 
-	test("unfinished work counts at every level", () => {
-		// Web shop and both its features are marked done, but their stories are not.
+	test("children with an empty status or none don't count", () => {
 		const local = withValues({
-			web: { "app-status": "done" },
-			checkout: { "feature-status": "done" },
-			search: { "feature-status": "done" },
+			guest: { "story-status": "done" },
+			payments: { "service-status": "done" },
 		});
-		const e = evaluate(local);
-		expect(e.unfinished.get("checkout")).toEqual(["pay-card", "guest"]);
-		expect(e.unfinished.get("web")).toEqual(["checkout", "search"]);
+		local.nodes["pay-card"] = { ...local.nodes["pay-card"]!, values: {} };
+		expect(statusOf(local, "checkout")).toBe("Done");
+		// Endpoints have no status property.
+		expect(statusOf(local, "payments")).toBe("Done");
+		expect(evaluate(local).follows.has("payments")).toBe(false);
+		local.nodes.guest = { ...local.nodes.guest!, values: {} };
+		expect(statusOf(local, "checkout")).toBe("In progress");
+		expect(evaluate(local).follows.has("checkout")).toBe(false);
 	});
 
-	test("a parent is done once all its children are", () => {
+	test("children without a status property are looked through", () => {
+		const local = withValues({ guest: { "story-status": "done" } });
+		for (const id of ["checkout", "search"])
+			local.nodes[id] = { ...local.nodes[id]!, typeIds: [] };
+		// Checkout's worst child isn't started, but some of its work is done.
+		for (const id of ["search-box", "filters", "stock-badge"])
+			local.nodes[id] = { ...local.nodes[id]!, values: {} };
+		expect(statusOf(local, "web")).toBe("In progress");
+	});
+
+	test("an option that fits is kept, and a missing one is never overstated", () => {
+		const under = (story: string, service: string) => {
+			const local = withValues({
+				guest: { "story-status": story },
+				payments: { "service-status": service },
+			});
+			const both = addLink(local, CONTAINS, "payments", "guest");
+			if (!Array.isArray(both)) throw new Error("not added");
+			return statusOf(both[0], "payments");
+		};
+		expect(under("doing", "in-review")).toBe("In review");
+		expect(under("doing", "done")).toBe("In progress");
+		expect(under("done", "in-review")).toBe("Done");
+		// A service has no option for not started.
+		expect(under("to-do", "done")).toBe("In progress");
+	});
+
+	test("rules see the status that follows the children", () => {
 		const local = withValues({
-			checkout: { "feature-status": "done" },
 			"pay-card": { "story-status": "done" },
 			guest: { "story-status": "done" },
 		});
-		local.links = withLinks(ws, dep("x", "mobile", "checkout")).links;
-		const e = evaluate(local);
-		expect(e.unfinished.has("checkout")).toBe(false);
-		expect(e.links.get("x")).toBe("met");
-		expect(e.workability.has("checkout")).toBe(false);
-	});
-
-	test("children with no status don't hold a done parent back", () => {
-		const local = withValues({ payments: { "service-status": "done" } });
-		expect(evaluate(local).unfinished.has("payments")).toBe(false);
+		const link = dep("x", "mobile", "checkout");
+		link.fallback = "blocked";
+		link.rules = [
+			{
+				id: "r",
+				then: "warning",
+				when: {
+					kind: "group",
+					id: "g",
+					match: "all",
+					items: [
+						{
+							kind: "clause",
+							id: "c",
+							propertyId: "feature-status",
+							op: "eq",
+							operand: { from: "value", value: "done" },
+						},
+					],
+				},
+			},
+		];
+		local.links = withLinks(ws, link).links;
+		expect(evaluate(local).links.get("x")).toBe("warning");
 	});
 
 	test("completion: only what is done counts as done, the rest as started", () => {
@@ -295,17 +363,6 @@ describe("status", () => {
 		);
 		expect(e.blocked.has("pay-card")).toBe(true);
 		expect(e.workability.has("pay-card")).toBe(false);
-		expect(e.workability.get("checkout")).toBe(100);
-	});
-
-	test("workability: an unfinished parent with only done children is workable itself", () => {
-		const e = evaluate(
-			withValues({
-				checkout: { "feature-status": "in-progress" },
-				"pay-card": { "story-status": "done" },
-				guest: { "story-status": "done" },
-			}),
-		);
 		expect(e.workability.get("checkout")).toBe(100);
 	});
 

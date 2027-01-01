@@ -51,7 +51,7 @@ function reason(ws: Workspace, ev: Evaluation, link: Link): string {
 		if (!rule)
 			return `No rule${of} matched, so what is set for otherwise decides.`;
 		const why = matchingClauses(
-			ws,
+			ev.seen,
 			{
 				link: { from: link.from, to: link.to, anyType: !own },
 				progress: PROGRESS_OF[progress],
@@ -62,11 +62,8 @@ function reason(ws: Workspace, ev: Evaluation, link: Link): string {
 	}
 	const noMatch =
 		link.rules?.length || rel?.rules?.length ? "No rule matched. " : "";
-	const target = ws.nodes[link.to];
+	const target = ev.seen.nodes[link.to];
 	const option = target && statusOption(ws, target);
-	const open = ev.unfinished.get(link.to);
-	if (option?.meaning && open?.length)
-		return `${noMatch}${to} is marked ${option.label}, but ${open.length} of what counts towards it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as in progress.`;
 	if (option?.meaning) {
 		const counts = PROGRESS_LABEL[option.meaning];
 		return option.label.trim().toLowerCase() === counts

@@ -293,7 +293,7 @@ function ItemEditor({
 	ruleId: string;
 	item: Clause | ProgressClause;
 }) {
-	const { ws } = useDerived();
+	const { ev } = useDerived();
 	const clause = item.kind === "clause" ? item : undefined;
 	const prop = all(owner.to).find((p) => p.id === clause?.propertyId);
 	const set = (fn: (c: Clause) => Clause, key?: string) =>
@@ -317,7 +317,7 @@ function ItemEditor({
 		<li class="clause">
 			<div class="cl">
 				{owner.on && (
-					<ResultMark result={itemResult(ws, owner.on, item)} />
+					<ResultMark result={itemResult(ev.seen, owner.on, item)} />
 				)}
 				<select
 					class={`input sm tok-p${prop || !clause ? "" : " bad"}`}
@@ -630,8 +630,8 @@ function RuleCard({
 	count: number;
 	hit: boolean;
 }) {
-	const { ws } = useDerived();
-	const result = owner.on && groupResult(ws, owner.on, rule.when);
+	const { ev } = useDerived();
+	const result = owner.on && groupResult(ev.seen, owner.on, rule.when);
 	const move = (delta: number) =>
 		setRules(owner, (rules) => {
 			const next = [...rules];

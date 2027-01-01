@@ -89,12 +89,13 @@ const HEIGHT = {
 };
 
 export function cardView(
-	ws: Workspace,
+	stored: Workspace,
 	shown: Shown,
-	node: GraphNode,
+	id: string,
 ): CardView {
-	const { id } = node;
-	const { idx, ev } = derive(ws);
+	const { idx, ev } = derive(stored);
+	const ws = ev.seen;
+	const node = ws.nodes[id]!;
 	const name = node.name || "Untitled";
 	const homes = homesOf(idx, id).length;
 	const bad = Object.keys(nodeIssues(ws, node)).length;

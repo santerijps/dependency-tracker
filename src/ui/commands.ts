@@ -38,7 +38,6 @@ import {
 	rangeText,
 	removeNodeType,
 	setValue,
-	statusType,
 	updateProperty,
 	updateType,
 	validate,
@@ -104,7 +103,7 @@ import { formatValue, MOD, plural } from "./format";
 import type { IconName } from "./icons";
 import { name } from "./panelParts";
 import { searchNodes } from "./search";
-import { openInside, statusLimits } from "./statusLimits";
+import { statusLimits } from "./statusLimits";
 
 /** What choosing an entry does: something, or asking the next question. */
 type Act =
@@ -211,7 +210,7 @@ function pickNode(
 			const { idx } = derive(ws);
 			const out = new Set(opts.leaveOut);
 			const ids = query.trim()
-				? searchNodes(ws, query).map((h) => h.id)
+				? searchNodes(derive(ws).ev.seen, query).map((h) => h.id)
 				: Object.values(ws.nodes)
 						.sort((a, b) => a.name.localeCompare(b.name))
 						.map((n) => n.id);
@@ -307,7 +306,7 @@ function pickType(
 /** Asks for the value of a property, in the way that suits its kind. */
 function setProperty(nodeId: string, prop: PropertyDef, label: string): Act {
 	const now = () => getState().ws;
-	const value = () => now().nodes[nodeId]?.values[prop.id];
+	const value = () => derive(now()).ev.seen.nodes[nodeId]?.values[prop.id];
 	const title = `${label} of ${name(now(), nodeId)}`;
 	const save = (v: Parameters<typeof setValue>[3]) =>
 		commit(setValue(now(), nodeId, prop.id, v));
@@ -358,17 +357,11 @@ function setProperty(nodeId: string, prop: PropertyDef, label: string): Act {
 			return {
 				step: () =>
 					list(title, "Find an option", () => {
-						const { ws } = getState();
-						const { idx, ev } = derive(ws);
-						const status = statusType(ws, ws.nodes[nodeId]);
-						const limits =
-							status?.statusPropertyId === prop.id
-								? statusLimits(
-										prop,
-										value(),
-										openInside(ws, idx, ev, nodeId),
-									)
-								: undefined;
+						const limits = statusLimits(
+							derive(now()).ev,
+							nodeId,
+							prop,
+						);
 						const items: Item[] = (prop.options ?? []).map((o) => ({
 							id: o.id,
 							title: o.label || "Untitled option",
@@ -385,6 +378,7 @@ function setProperty(nodeId: string, prop: PropertyDef, label: string): Act {
 								id: "",
 								title: "Leave it empty",
 								words: "clear none",
+								why: limits?.note,
 								run: () => save(undefined),
 							});
 						return items;
@@ -575,7 +569,10 @@ function nodeCommands(ws: Workspace, selected: string | undefined): Item[] {
 		for (const type of types)
 			for (const p of type.properties) {
 				const label = labels.get(p.id)!;
-				const text = formatValue(p, node.values[p.id]);
+				const text = formatValue(
+					p,
+					derive(ws).ev.seen.nodes[node.id]?.values[p.id],
+				);
 				items.push({
 					id: `set-${p.id}`,
 					title: `Set ${label}…`,
@@ -594,7 +591,7 @@ function nodeCommands(ws: Workspace, selected: string | undefined): Item[] {
 						"Find a property",
 						() => {
 							const now = getState().ws;
-							const n = now.nodes[id];
+							const n = derive(now).ev.seen.nodes[id];
 							const labels = propertyLabels(now, n);
 							return nodeTypes(now, n).flatMap((t) =>
 								t.properties.map((p) => ({

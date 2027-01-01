@@ -67,7 +67,9 @@ as "deploys after", and agree on it first.
 | `notDone` | blocked                         |
 
 - If the sources don't give a status, leave the value out. The app shows it as unknown. Don't guess.
-- A node marked done counts as in progress while anything it contains is unfinished.
+- A node whose type has a status gets it from what it contains, once anything in it has a status: done when all of
+  it is done, `notDone` when none of it is started, and `partial` otherwise. The value in the file is then
+  not used, so put statuses on the smallest parts.
 
 **Keep facts and guesses apart.**
 
