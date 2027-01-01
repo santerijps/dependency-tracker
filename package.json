@@ -10,7 +10,6 @@
 	},
 	"dependencies": {
 		"@xyflow/react": "^13.1.0",
-		"elkjs": "^0.12.2",
 		"geist": "^1.10.0",
 		"preact": "^11.3.0",
 		"react": "npm:@preact/compat@^18.3.2",

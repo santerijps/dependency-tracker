@@ -2,18 +2,29 @@ import {
 	FileError,
 	KINDS,
 	MEANINGS,
+	OLD_VERSION,
 	OUTCOMES,
+	PROGRESSES,
+	type ReadFile,
 	readWorkspaceFile,
 } from "./file";
+import { levelName, levelOf } from "./levels";
+import {
+	circleText,
+	CONTAINS,
+	fixedParts,
+	LINE_COLORS,
+	typeProblem,
+} from "./relationships";
 import { OP_LABEL, OPERATORS, takesOperand } from "./rules";
 import { hasOptions, isEmpty, nodeProperties, validate } from "./schema";
 import { cyclicLinks } from "./status";
-import type {
-	Operator,
-	PropertyDef,
-	PropertyValue,
-	RequiresLink,
-	Workspace,
+import {
+	NO_LEVEL,
+	type Operator,
+	type PropertyDef,
+	type PropertyValue,
+	type Workspace,
 } from "./types";
 import { uniquePropertyIds } from "./upgrade";
 
@@ -29,6 +40,8 @@ export interface Problem {
 export interface FileCheck {
 	/** What an import would give; undefined when the file can't be imported. */
 	ws?: Workspace;
+	/** The file is of an older version: its parents became links, and levels are suggested. */
+	upgraded?: boolean;
 	/** Errors first, otherwise in file order. */
 	problems: Problem[];
 }
@@ -38,8 +51,25 @@ type Report = (level: Problem["level"], where: string, text: string) => void;
 
 const FIELDS = {
 	file: ["format", "version", "workspace"],
-	workspace: ["id", "name", "nodes", "links", "types"],
-	type: ["id", "name", "properties", "statusPropertyId", "addToNew"],
+	workspace: [
+		"id",
+		"name",
+		"levels",
+		"types",
+		"relationships",
+		"nodes",
+		"links",
+		"views",
+	],
+	level: ["id", "name"],
+	type: [
+		"id",
+		"name",
+		"levelId",
+		"properties",
+		"statusPropertyId",
+		"addToNew",
+	],
 	property: [
 		"id",
 		"name",
@@ -51,11 +81,46 @@ const FIELDS = {
 		"max",
 	],
 	option: ["id", "label", "meaning"],
-	node: ["id", "name", "description", "typeIds", "parentId", "values"],
-	link: ["id", "from", "to", "needs", "roughAccepted", "rules", "fallback"],
+	relationship: [
+		"id",
+		"name",
+		"backwards",
+		"bothWays",
+		"blocks",
+		"hides",
+		"counts",
+		"noCircles",
+		"fromTypeIds",
+		"toTypeIds",
+		"rules",
+		"fallback",
+		"line",
+	],
+	node: ["id", "name", "description", "typeIds", "values"],
+	link: [
+		"id",
+		"relationshipId",
+		"from",
+		"to",
+		"note",
+		"roughAccepted",
+		"rules",
+		"fallback",
+	],
+	view: ["id", "name", "levels", "hiddenTypeIds", "hiddenRelationshipIds"],
 	rule: ["id", "when", "then"],
 	group: ["kind", "id", "match", "items"],
 	clause: ["kind", "id", "propertyId", "op", "operand"],
+	progress: ["kind", "id", "is"],
+};
+
+/** What files of versions 1 and 2 have instead. */
+const OLD_FIELDS = {
+	...FIELDS,
+	workspace: ["id", "name", "nodes", "links", "types"],
+	type: FIELDS.type.filter((f) => f !== "levelId"),
+	node: [...FIELDS.node, "parentId"],
+	link: ["id", "from", "to", "needs", "roughAccepted", "rules", "fallback"],
 };
 
 function isObj(v: unknown): v is Obj {
@@ -143,11 +208,22 @@ function readItems(
 	return out;
 }
 
-function checkTypes(report: Report, types: unknown): void {
+function checkTypes(
+	report: Report,
+	types: unknown,
+	fields: string[],
+	levelIds: Set<unknown>,
+): void {
 	/** Property id → the first type with it. */
 	const owners = new Map<unknown, string>();
 	for (const { item: type, where } of readItems(report, "Type", types)) {
-		unknownFields(report, where, type, FIELDS.type);
+		unknownFields(report, where, type, fields);
+		if (typeof type.levelId === "string" && !levelIds.has(type.levelId))
+			report(
+				"error",
+				where,
+				`Its level ${JSON.stringify(type.levelId)} doesn’t exist, so its nodes would have no level.`,
+			);
 		wrongType(report, where, type, "boolean", ["addToNew"]);
 		if (typeof type.name !== "string")
 			report("error", where, "Needs a name.");
@@ -251,31 +327,44 @@ function valueProblem(
 	return `${problem}${allowed}`;
 }
 
+/** In files of versions 1 and 2. */
+function checkParent(
+	report: Report,
+	{ id, parentId }: Obj,
+	where: string,
+	ids: Set<unknown>,
+	ws: Workspace,
+): void {
+	if (typeof parentId !== "string") return;
+	if (parentId === id) report("error", where, "Is its own parent.");
+	else if (!ids.has(parentId))
+		report(
+			"error",
+			where,
+			`Its parent ${JSON.stringify(parentId)} doesn’t exist, so it would move to the top level.`,
+		);
+	else if (
+		!Object.values(ws.links).some(
+			(l) => l.relationshipId === CONTAINS && l.to === id,
+		)
+	)
+		report(
+			"error",
+			where,
+			"Its parents form a loop, so it would move to the top level.",
+		);
+}
+
 function checkNodes(
 	report: Report,
 	nodes: { item: Obj; where: string }[],
 	ws: Workspace,
+	old: boolean,
 ): void {
 	const ids = new Set(nodes.map((n) => n.item.id));
 	for (const { item: node, where } of nodes) {
 		if (typeof node.id !== "string") continue;
-		const { parentId } = node;
-		if (typeof parentId === "string") {
-			if (parentId === node.id)
-				report("error", where, "Is its own parent.");
-			else if (!ids.has(parentId))
-				report(
-					"error",
-					where,
-					`Its parent ${JSON.stringify(parentId)} doesn’t exist, so it would move to the top level.`,
-				);
-			else if (ws.nodes[node.id]?.parentId === undefined)
-				report(
-					"error",
-					where,
-					"Its parents form a loop, so it would move to the top level.",
-				);
-		}
+		if (old) checkParent(report, node, where, ids, ws);
 		const listed: unknown[] = Array.isArray(node.typeIds)
 			? node.typeIds
 			: [node.typeId].filter((id) => id !== undefined && id !== null);
@@ -328,12 +417,207 @@ function checkNodes(
 	}
 }
 
+/** The properties that rules can name at each end of a link. */
+interface RuleEnds {
+	to: PropertyDef[];
+	from: PropertyDef[];
+	/** As in `of the node the link points to ("x")`. */
+	toText: string;
+	fromText: string;
+}
+
+function checkRules(
+	report: Report,
+	where: string,
+	item: Obj,
+	ends: RuleEnds,
+): void {
+	if (item.rules !== undefined && !Array.isArray(item.rules))
+		report("error", where, '"rules" must be a list; it would be ignored.');
+	checkOutcome(report, where, "fallback", item.fallback);
+	readItems(
+		report,
+		"rule",
+		Array.isArray(item.rules) ? item.rules : [],
+		`${where}, `,
+	).forEach(({ item: rule, where: at }) => {
+		unknownFields(report, at, rule, FIELDS.rule);
+		if (rule.then === undefined)
+			report("error", at, `Needs "then": ${OUTCOMES.join(", ")}.`);
+		checkOutcome(report, at, "then", rule.then);
+		if (!isObj(rule.when) || rule.when.kind !== "group")
+			report(
+				"error",
+				at,
+				'"when" must be a group; the rule would be left out.',
+			);
+		else checkGroup(report, at, rule.when, ends, 0);
+	});
+}
+
+function checkLevels(report: Report, levels: unknown): void {
+	for (const { item, where } of readItems(report, "Level", levels)) {
+		unknownFields(report, where, item, FIELDS.level);
+		if (typeof item.name !== "string" || !item.name)
+			report("error", where, "Needs a name.");
+	}
+}
+
+function checkRelationships(
+	report: Report,
+	relationships: unknown,
+	ws: Workspace,
+): void {
+	for (const { item, where } of readItems(
+		report,
+		"Relationship",
+		relationships,
+	)) {
+		unknownFields(report, where, item, FIELDS.relationship);
+		wrongType(report, where, item, "string", ["backwards"]);
+		const switches = ["blocks", "hides", "counts"] as const;
+		wrongType(report, where, item, "boolean", [
+			"bothWays",
+			"noCircles",
+			...switches,
+		]);
+		if (typeof item.name !== "string" || !item.name)
+			report("error", where, "Needs a name.");
+		const fixed = typeof item.id === "string" && fixedParts(item.id);
+		const on = switches.filter((s) => item[s] === true);
+		if (fixed) {
+			const changed = switches.filter(
+				(s) => typeof item[s] === "boolean" && item[s] !== fixed[s],
+			);
+			if (changed.length)
+				report(
+					"error",
+					where,
+					`Is built in, so ${list(changed)} can’t be changed; that would be ignored.`,
+				);
+		} else if (item.bothWays === true) {
+			if (on.length)
+				report(
+					"error",
+					where,
+					`Is the same both ways, so it can’t have ${list(on)}; that would be ignored.`,
+				);
+		} else if (!item.backwards)
+			report(
+				"warning",
+				where,
+				"Has no backwards name, so it is read the same from both ends.",
+			);
+		const rel = ws.relationships[String(item.id)];
+		if (!rel) continue;
+		for (const key of ["fromTypeIds", "toTypeIds"]) {
+			if (item[key] === undefined) continue;
+			if (!Array.isArray(item[key])) {
+				report(
+					"error",
+					where,
+					`"${key}" must be a list of type ids; it would be ignored.`,
+				);
+				continue;
+			}
+			const missing = item[key].filter(
+				(id) => !Object.hasOwn(ws.types, String(id)),
+			);
+			if (missing.length)
+				report(
+					"error",
+					where,
+					`Unknown types in "${key}": ${list(missing)}.`,
+				);
+		}
+		if (item.line !== undefined) {
+			const line = isObj(item.line) ? item.line : {};
+			if (!LINE_COLORS.some((c) => c === line.color))
+				report(
+					"error",
+					where,
+					`Unknown line color ${JSON.stringify(line.color)}. Allowed: ${LINE_COLORS.join(", ")}.`,
+				);
+			if (line.style !== "solid" && line.style !== "dotted")
+				report(
+					"error",
+					where,
+					'A line’s "style" must be "solid" or "dotted".',
+				);
+		}
+		if (!rel.blocks && (item.rules ?? item.fallback ?? item.noCircles))
+			report(
+				"error",
+				where,
+				"Can’t block, so its rules would be ignored.",
+			);
+		else if (rel.blocks) {
+			const all = Object.keys(ws.types);
+			const props = (ids: string[] = all) =>
+				ids.flatMap((id) => ws.types[id]?.properties ?? []);
+			checkRules(report, where, item, {
+				to: props(rel.toTypeIds),
+				from: props(rel.fromTypeIds),
+				toText: "any type it goes to",
+				fromText: "any type it goes from",
+			});
+		}
+	}
+}
+
+function checkViews(report: Report, views: unknown, ws: Workspace): void {
+	for (const { item, where } of readItems(report, "View", views)) {
+		unknownFields(report, where, item, FIELDS.view);
+		if (typeof item.name !== "string" || !item.name)
+			report("error", where, "Needs a name.");
+		const unknown: unknown[] = [];
+		const levels = isObj(item.levels) ? item.levels : {};
+		const chosen =
+			levels.downTo === undefined ? levels.only : [levels.downTo];
+		if (!Array.isArray(chosen))
+			report(
+				"error",
+				where,
+				'"levels" must be { "downTo": a level id } or { "only": a list of them }.',
+			);
+		else
+			unknown.push(
+				...chosen.filter(
+					(id) =>
+						id !== NO_LEVEL && !ws.levels.some((l) => l.id === id),
+				),
+			);
+		unknown.push(
+			...entries(item.hiddenTypeIds).filter(
+				(id) => !Object.hasOwn(ws.types, String(id)),
+			),
+			...entries(item.hiddenRelationshipIds).filter(
+				(id) => !Object.hasOwn(ws.relationships, String(id)),
+			),
+		);
+		if (unknown.length)
+			report(
+				"error",
+				where,
+				`${list(unknown)} doesn’t exist, and would be left out.`,
+			);
+	}
+}
+
+const FEW = 20;
+/** The first ones, and that there are more. */
+function few<T>(items: T[], text: (item: T) => string): string {
+	return `${items.slice(0, FEW).map(text).join(", ")}${items.length > FEW ? ", …" : ""}`;
+}
+
 function checkLinks(
 	report: Report,
 	links: { item: Obj; where: string }[],
-	ws: Workspace,
+	{ ws, circles }: ReadFile,
+	old: boolean,
 ): void {
 	const pairs = new Set<string>();
+	const wrongWay: string[] = [];
 	for (const { item: link, where } of links) {
 		const { from, to } = link;
 		if (typeof from !== "string" || typeof to !== "string") {
@@ -357,50 +641,74 @@ function checkLinks(
 			);
 			continue;
 		}
-		const pair = JSON.stringify([from, to]);
+		const relId = old ? "depends-on" : String(link.relationshipId);
+		const rel = Object.hasOwn(ws.relationships, relId)
+			? ws.relationships[relId]
+			: undefined;
+		if (!rel) {
+			report(
+				"error",
+				where,
+				`Its relationship ${JSON.stringify(link.relationshipId)} doesn’t exist, so the link would be left out. Use: ${list(Object.keys(ws.relationships))}.`,
+			);
+			continue;
+		}
+		const circle = circles.find((c) => c.link.id === link.id);
+		if (circle) {
+			report(
+				"error",
+				where,
+				`Closes a circle in which ${circle.what}, so it would be left out: ${circleText(ws, circle.ids)}.`,
+			);
+			continue;
+		}
+		const ends = rel.bothWays ? [from, to].sort() : [from, to];
+		const pair = JSON.stringify([relId, ...ends]);
 		if (pairs.has(pair))
 			report(
 				"warning",
 				where,
-				`There is already a link from ${list([from])} to ${list([to])}.`,
+				`There is already a link from ${list([from])} to ${list([to])}${old ? "" : ` with this relationship`}.`,
 			);
 		pairs.add(pair);
-		if (link.rules !== undefined && !Array.isArray(link.rules))
-			report(
-				"error",
-				where,
-				'"rules" must be a list; it would be ignored.',
+		const unfit = typeProblem(ws, rel, from, to);
+		if (unfit) report("warning", where, `“${rel.name}” goes ${unfit}.`);
+		if (
+			rel.hides &&
+			levelOf(ws, ws.nodes[to]) < levelOf(ws, ws.nodes[from]) &&
+			levelOf(ws, ws.nodes[from]) < ws.levels.length
+		)
+			wrongWay.push(
+				`${from} (${levelName(ws, levelOf(ws, ws.nodes[from]))}) → ${to} (${levelName(ws, levelOf(ws, ws.nodes[to]))})`,
 			);
-		checkOutcome(report, where, "fallback", link.fallback);
-		const ends = { id: "", from, to, needs: "" };
-		readItems(
-			report,
-			"rule",
-			Array.isArray(link.rules) ? link.rules : [],
-			`${where}, `,
-		).forEach(({ item: rule, where: at }) => {
-			unknownFields(report, at, rule, FIELDS.rule);
-			if (rule.then === undefined)
-				report("error", at, `Needs "then": ${OUTCOMES.join(", ")}.`);
-			checkOutcome(report, at, "then", rule.then);
-			if (!isObj(rule.when) || rule.when.kind !== "group")
+		if (!rel.blocks) {
+			if (link.rules !== undefined || link.fallback !== undefined)
 				report(
 					"error",
-					at,
-					'"when" must be a group; the rule would be left out.',
+					where,
+					`“${rel.name}” can’t block, so its rules do nothing.`,
 				);
-			else checkGroup(report, at, rule.when, ws, ends, 0);
+			continue;
+		}
+		checkRules(report, where, link, {
+			to: propertiesOf(ws, to),
+			from: propertiesOf(ws, from),
+			toText: `the node the link points to (${JSON.stringify(to)})`,
+			fromText: `the node the link starts from (${JSON.stringify(from)})`,
 		});
 	}
+	if (wrongWay.length && !old)
+		report(
+			"warning",
+			"Links",
+			`These nodes contain something of a higher level than their own: ${few(wrongWay, (x) => x)}.`,
+		);
 	const cyclic = [...cyclicLinks(ws)].flatMap((id) => ws.links[id] ?? []);
 	if (cyclic.length)
 		report(
 			"warning",
 			"Links",
-			`These require each other in a circle, so they always count as blocked: ${cyclic
-				.slice(0, 20)
-				.map((l) => `${l.from} → ${l.to}`)
-				.join(", ")}${cyclic.length > 20 ? ", …" : ""}.`,
+			`These block each other in a circle, so they always count as blocked: ${few(cyclic, (l) => `${l.from} → ${l.to}`)}.`,
 		);
 }
 
@@ -425,8 +733,7 @@ function checkGroup(
 	report: Report,
 	where: string,
 	group: Obj,
-	ws: Workspace,
-	link: RequiresLink,
+	ends: RuleEnds,
 	depth: number,
 ): void {
 	unknownFields(report, where, group, FIELDS.group);
@@ -452,14 +759,25 @@ function checkGroup(
 	}
 	for (const item of group.items) {
 		if (isObj(item) && item.kind === "group")
-			checkGroup(report, where, item, ws, link, depth + 1);
+			checkGroup(report, where, item, ends, depth + 1);
 		else if (isObj(item) && item.kind === "clause")
-			checkClause(report, where, item, ws, link);
-		else
+			checkClause(report, where, item, ends);
+		else if (isObj(item) && item.kind === "progress") {
+			unknownFields(report, where, item, FIELDS.progress);
+			if (typeof item.id !== "string")
+				report("error", where, "Every item in a group needs an id.");
+			const is = Array.isArray(item.is) ? item.is : [];
+			if (!is.length || is.some((x) => !PROGRESSES.includes(x)))
+				report(
+					"error",
+					where,
+					`"is" must be a list of ${PROGRESSES.join(", ")}.`,
+				);
+		} else
 			report(
 				"error",
 				where,
-				'Every item in a group must have the kind "clause" or "group"; others would be left out.',
+				'Every item in a group must have the kind "clause", "progress" or "group"; others would be left out.',
 			);
 	}
 }
@@ -472,15 +790,13 @@ function checkClause(
 	report: Report,
 	rule: string,
 	clause: Obj,
-	ws: Workspace,
-	link: RequiresLink,
+	ends: RuleEnds,
 ): void {
 	const where = `${rule}, ${label("clause", clause, 0)}`;
 	unknownFields(report, where, clause, FIELDS.clause);
 	if (typeof clause.id !== "string")
 		report("error", where, "Needs an id; it would be left out.");
-	const props = propertiesOf(ws, link.to);
-	const prop = props.find((p) => p.id === clause.propertyId);
+	const prop = ends.to.find((p) => p.id === clause.propertyId);
 	const op = (Object.keys(OP_LABEL) as Operator[]).find(
 		(o) => o === clause.op,
 	);
@@ -488,7 +804,7 @@ function checkClause(
 		report(
 			"error",
 			where,
-			`propertyId ${JSON.stringify(clause.propertyId)} isn’t a property of the node the link points to (${JSON.stringify(link.to)}), so the rule never matches.`,
+			`propertyId ${JSON.stringify(clause.propertyId)} isn’t a property of ${ends.toText}, so the rule never matches.`,
 		);
 	if (!op || (prop && !OPERATORS[prop.kind].includes(op)))
 		report(
@@ -499,15 +815,11 @@ function checkClause(
 	if (!op || !prop || !takesOperand(op)) return;
 	const operand = isObj(clause.operand) ? clause.operand : {};
 	if (operand.from === "dependent") {
-		if (
-			!propertiesOf(ws, link.from).some(
-				(p) => p.id === operand.propertyId,
-			)
-		)
+		if (!ends.from.some((p) => p.id === operand.propertyId))
 			report(
 				"error",
 				where,
-				`Its operand’s propertyId ${JSON.stringify(operand.propertyId)} isn’t a property of the node the link starts from (${JSON.stringify(link.from)}), so the rule never matches.`,
+				`Its operand’s propertyId ${JSON.stringify(operand.propertyId)} isn’t a property of ${ends.fromText}, so the rule never matches.`,
 			);
 		return;
 	}
@@ -548,26 +860,42 @@ export function checkWorkspaceFile(text: string): FileCheck {
 		report("error", "File", `This isn’t a JSON file.${detail}`);
 		return { problems };
 	}
-	let ws: Workspace | undefined;
+	let read: ReadFile | undefined;
 	let fatal: string | undefined;
 	try {
-		ws = readWorkspaceFile(text);
+		read = readWorkspaceFile(text);
 	} catch (e) {
 		if (!(e instanceof FileError)) throw e;
 		fatal = e.message;
 	}
+	const ws = read?.ws;
 	if (isObj(data) && isObj(data.workspace)) {
 		const w = data.workspace;
+		const old = Number(data.version) <= OLD_VERSION;
+		const fields = old ? OLD_FIELDS : FIELDS;
 		unknownFields(report, "File", data, FIELDS.file);
-		unknownFields(report, "Workspace", w, FIELDS.workspace);
+		unknownFields(report, "Workspace", w, fields.workspace);
 		if (typeof w.name !== "string" || !w.name)
 			report("warning", "Workspace", "Has no name.");
-		checkTypes(report, w.types);
+		if (!old) checkLevels(report, w.levels);
+		checkTypes(
+			report,
+			w.types,
+			fields.type,
+			new Set(entries(w.levels).map((l) => isObj(l) && l.id)),
+		);
+		if (!old && ws) checkRelationships(report, w.relationships, ws);
 		const nodes = readItems(report, "Node", w.nodes);
 		for (const { item, where } of nodes) {
 			// Version 1 files give one type as "typeId".
-			const { typeId, ...fields } = item;
-			unknownFields(report, where, fields, FIELDS.node);
+			const { typeId, parentId, ...rest } = item;
+			unknownFields(report, where, rest, fields.node);
+			if (!old && parentId !== undefined)
+				report(
+					"error",
+					where,
+					`"parentId" would be ignored. Add a link from the parent to this node with the relationship "${CONTAINS}".`,
+				);
 			if (typeId !== undefined && item.typeIds !== undefined)
 				report(
 					"error",
@@ -592,21 +920,26 @@ export function checkWorkspaceFile(text: string): FileCheck {
 		}
 		const links = readItems(report, "Link", w.links);
 		for (const { item, where } of links) {
-			unknownFields(report, where, item, FIELDS.link);
-			wrongType(report, where, item, "string", ["needs"]);
+			unknownFields(report, where, item, fields.link);
+			wrongType(report, where, item, "string", ["needs", "note"]);
 			wrongType(report, where, item, "boolean", ["roughAccepted"]);
 		}
 		// References are only worth checking once everything can be read.
-		if (ws) {
-			checkNodes(report, nodes, ws);
-			checkLinks(report, links, ws);
+		if (read && ws) {
+			checkNodes(report, nodes, ws, old);
+			checkLinks(report, links, read, old);
+			if (!old) checkViews(report, w.views, ws);
 		}
 	}
 	if (fatal) report("error", "File", `Can’t be imported: ${fatal}`);
 	problems.sort(
 		(a, b) => Number(b.level === "error") - Number(a.level === "error"),
 	);
-	return { ws: ws && uniquePropertyIds(ws), problems };
+	return {
+		ws: ws && uniquePropertyIds(ws),
+		upgraded: read?.upgraded,
+		problems,
+	};
 }
 
 function count(n: number, one: string): string {

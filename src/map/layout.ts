@@ -1,10 +1,33 @@
-import type { Line, Shown } from "./model";
+export interface LayoutCard {
+	id: string;
+	/** Rows come in the order of these; levels are apart, sub-rows are not. */
+	level: number;
+	/** Nodes that contain others on their own level are in a row above them. */
+	sub: number;
+	height: number;
+	/** The node it is placed near. */
+	home?: string;
+}
 
-/**
- * "mockup": children side by side under their home, those without contents in stacks.
- * "wrap": each level fills as many columns as fit the screen, in the order of their homes.
- */
-export type LayoutKind = "mockup" | "wrap";
+export interface LayoutLine {
+	id: string;
+	from: string;
+	to: string;
+	home: boolean;
+}
+
+export interface LayoutInput {
+	cards: LayoutCard[];
+	lines: LayoutLine[];
+	/** Strips for hidden levels: the first hidden level of each. */
+	strips: number[];
+	/** Width of the screen's room divided by its height. */
+	aspect: number;
+	/** Room is left for lines that are drawn later. */
+	more: boolean;
+	/** Keep these heights of the channels, so that selecting a node moves nothing. */
+	channels?: number[];
+}
 
 export interface Placed {
 	x: number;
@@ -15,7 +38,8 @@ export interface Band {
 	level: number;
 	y: number;
 	height: number;
-	count: number;
+	/** How many cards it has; undefined for the strip of hidden levels. */
+	count?: number;
 }
 export interface Plan {
 	boxes: Map<string, Placed>;
@@ -24,8 +48,6 @@ export interface Plan {
 	points: Map<string, Point[]>;
 	/** The middle of a line's count, where there is room for it. */
 	labels: Map<string, Placed>;
-	/** Length of each line, to compare layouts. */
-	lengths: Map<string, number>;
 	bands: Band[];
 	/** Heights of the channels between the lines of cards. */
 	channels: number[];
@@ -33,9 +55,9 @@ export interface Plan {
 	height: number;
 }
 
-export const CARD = { width: 168, height: 64 };
+export const CARD_WIDTH = 200;
 const GUTTER = 64;
-const COLUMN = CARD.width + GUTTER;
+const COLUMN = CARD_WIDTH + GUTTER;
 /** Room between lines that run side by side; less when there are many. */
 const LANE = 20;
 const TIGHT_LANE = 8;
@@ -45,87 +67,60 @@ const MAX_LANES = 15;
 const PAD = 22;
 /** Extra room above the first cards of a level. */
 const LEVEL_GAP = 44;
-const STACK = 6;
+/** Height of the strip that stands for hidden levels. */
+export const STRIP = 44;
 
 interface Cell {
 	col: number;
-	line: number;
+	row: number;
+}
+
+interface Row {
 	level: number;
+	sub: number;
+	height: number;
 }
 
-function order(shown: Shown): {
-	roots: string[];
-	kids: Map<string, string[]>;
-} {
-	const roots: string[] = [];
-	const kids = new Map<string, string[]>();
-	for (const n of shown.nodes) {
-		const home = shown.homes.get(n.id)?.[0];
-		if (!home) roots.push(n.id);
-		else if (kids.has(home)) kids.get(home)!.push(n.id);
-		else kids.set(home, [n.id]);
-	}
-	return { roots, kids };
-}
-
-function mockup(shown: Shown, levelOf: Map<string, number>): Map<string, Cell> {
-	const { roots, kids } = order(shown);
-	const cells = new Map<string, Cell>();
-	let next = 0;
-	const place = (ids: string[]) => {
-		const leaves = new Map<number, string[]>();
-		for (const id of ids) {
-			const inside = kids.get(id);
-			const level = levelOf.get(id)!;
-			if (!inside) {
-				leaves.set(level, [...(leaves.get(level) ?? []), id]);
-				continue;
-			}
-			const first = next;
-			place(inside);
-			cells.set(id, {
-				col: Math.floor((first + next - 1) / 2),
-				line: 0,
-				level,
-			});
-		}
-		for (const [level, list] of leaves)
-			for (let i = 0; i < list.length; i += STACK) {
-				list.slice(i, i + STACK).forEach((id, line) =>
-					cells.set(id, { col: next, line, level }),
-				);
-				next++;
-			}
-	};
-	place(roots);
-	return cells;
-}
-
+/** Every level in the order of its nodes' homes, wrapped to suit the screen. */
 function wrap(
-	shown: Shown,
-	levelOf: Map<string, number>,
+	cards: LayoutCard[],
 	aspect: number,
-): Map<string, Cell> {
-	const { roots, kids } = order(shown);
-	const rows = new Map<number, string[]>();
-	const visit = (id: string) => {
-		const level = levelOf.get(id)!;
-		if (rows.has(level)) rows.get(level)!.push(id);
-		else rows.set(level, [id]);
-		for (const kid of kids.get(id) ?? []) visit(kid);
-	};
-	roots.forEach(visit);
-	// A line of cards takes about 110 px with the links below it.
+): { cells: Map<string, Cell>; rows: Row[] } {
+	const byId = new Map(cards.map((c) => [c.id, c]));
+	const kids = new Map<string, LayoutCard[]>();
+	const roots: LayoutCard[] = [];
+	for (const card of cards) {
+		if (!card.home || !byId.has(card.home)) roots.push(card);
+		else if (kids.has(card.home)) kids.get(card.home)!.push(card);
+		else kids.set(card.home, [card]);
+	}
+	const groups = new Map<string, LayoutCard[]>();
+	const todo = roots.reverse();
+	const seen = new Set<string>();
+	for (let card = todo.pop(); card; card = todo.pop()) {
+		if (seen.has(card.id)) continue;
+		seen.add(card.id);
+		const key = `${card.level} ${card.sub}`;
+		if (groups.has(key)) groups.get(key)!.push(card);
+		else groups.set(key, [card]);
+		todo.push(...(kids.get(card.id) ?? []).toReversed());
+	}
+	const sorted = [...groups.values()].sort(
+		(a, b) => a[0]!.level - b[0]!.level || a[0]!.sub - b[0]!.sub,
+	);
 	// The number of columns that lets the whole map be shown largest.
-	const sizes = [...rows.values()].map((r) => r.length);
-	const widest = Math.max(1, ...sizes);
+	const widest = Math.max(1, ...sorted.map((g) => g.length));
+	const tall = Math.max(0, ...cards.map((c) => c.height));
+	const levels = new Set(sorted.map((g) => g[0]!.level)).size;
 	let columns = 1;
 	let best = 0;
 	for (let n = 1; n <= widest; n++) {
-		const lines = sizes.reduce((sum, size) => sum + Math.ceil(size / n), 0);
+		const lines = sorted.reduce(
+			(sum, g) => sum + Math.ceil(g.length / n),
+			0,
+		);
 		const height =
-			lines * (CARD.height + 2 * PAD + 5 * TIGHT_LANE) +
-			sizes.length * LEVEL_GAP;
+			lines * (tall + 2 * PAD + 5 * TIGHT_LANE) + levels * LEVEL_GAP;
 		const scale = Math.min(aspect / (n * COLUMN), 1 / height);
 		if (scale > best) {
 			best = scale;
@@ -133,20 +128,26 @@ function wrap(
 		}
 	}
 	const cells = new Map<string, Cell>();
-	for (const [level, ids] of rows) {
-		const lines = Math.ceil(ids.length / columns);
-		const used = Math.ceil(ids.length / lines);
+	const rows: Row[] = [];
+	for (const group of sorted) {
+		const lines = Math.ceil(group.length / columns);
+		const used = Math.ceil(group.length / lines);
+		const first = rows.length;
+		const { level, sub } = group[0]!;
+		for (let i = 0; i < lines; i++) rows.push({ level, sub, height: 0 });
 		// Down first, then right: a level reads left to right like the one above it.
-		ids.forEach((id, i) => {
-			const slot = Math.floor(i / lines);
-			cells.set(id, {
-				col: Math.floor(((slot + 0.5) * columns) / used),
-				line: i % lines,
-				level,
+		group.forEach((card, i) => {
+			const row = first + (i % lines);
+			cells.set(card.id, {
+				col: Math.floor(
+					((Math.floor(i / lines) + 0.5) * columns) / used,
+				),
+				row,
 			});
+			rows[row]!.height = Math.max(rows[row]!.height, card.height);
 		});
 	}
-	return cells;
+	return { cells, rows };
 }
 
 /** Gives each span the first lane where it overlaps nothing; the last lane takes the rest. */
@@ -192,31 +193,17 @@ function rounded(all: Point[]): string {
 	return `${d}L${pts.at(-1)!.join(" ")}`;
 }
 
-export function layout(
-	shown: Shown,
-	kind: LayoutKind,
-	aspect: number,
-	routed: Line[],
-	/** Keep these heights, so that selecting a node moves nothing. */
-	heights?: number[],
-): Plan {
-	const levelOf = new Map(shown.nodes.map((n) => [n.id, n.level]));
-	const cells =
-		kind === "mockup"
-			? mockup(shown, levelOf)
-			: wrap(shown, levelOf, aspect);
-
-	// Every line of cards, top to bottom, with a channel for links under it.
-	const keys = [
-		...new Set([...cells.values()].map((c) => c.level * 1000 + c.line)),
-	].sort((a, b) => a - b);
-	const rowOf = new Map(keys.map((k, i) => [k, i]));
-	const row = (c: Cell) => rowOf.get(c.level * 1000 + c.line)!;
-	const centre = (c: Cell) => c.col * COLUMN + CARD.width / 2;
+export function layout(input: LayoutInput): Plan {
+	const { cells, rows } = wrap(input.cards, input.aspect);
+	const routed = input.lines.filter(
+		(l) => cells.has(l.from) && cells.has(l.to) && l.from !== l.to,
+	);
+	const row = (c: Cell) => c.row;
+	const centre = (c: Cell) => c.col * COLUMN + CARD_WIDTH / 2;
 
 	// Links run in the channels between lines of cards and the gutters between
 	// columns, so none passes behind a card. Channel i lies above row i.
-	const channels = Array.from({ length: keys.length + 1 }, () => new Lanes());
+	const channels = Array.from({ length: rows.length + 1 }, () => new Lanes());
 	const gutters = new Map<number, Lanes>();
 	const routes = routed.map((line) => {
 		const a = cells.get(line.from)!;
@@ -231,7 +218,7 @@ export function layout(
 		const gutter = out === into ? undefined : ax > bx ? b.col + 1 : b.col;
 		const turn = gutter === undefined ? bx : gutter * COLUMN - GUTTER / 2;
 		// Lines to what a node contains share one trunk, as in a family tree.
-		const trunk = line.contains ? `${line.from} ${out}` : line.id;
+		const trunk = line.home ? `${line.from} ${out}` : line.id;
 		return {
 			line,
 			a,
@@ -267,7 +254,7 @@ export function layout(
 				out: r.out,
 				lo,
 				hi,
-				order: r.line.contains ? 0 : r.level ? hi - lo : 1e6 + lo - hi,
+				order: r.line.home ? 0 : r.level ? hi - lo : 1e6 + lo - hi,
 			});
 	}
 	const lanes = new Map(
@@ -304,17 +291,24 @@ export function layout(
 			});
 
 	const newLevel = (i: number) =>
-		i < keys.length &&
-		(i === 0 ||
-			Math.floor(keys[i]! / 1000) !== Math.floor(keys[i - 1]! / 1000));
+		i < rows.length && rows[i]?.level !== rows[i - 1]?.level;
+	/** The strip between the rows above and below channel i. */
+	const stripAt = (i: number) =>
+		input.strips.find(
+			(s) =>
+				s > (rows[i - 1]?.level ?? -1) &&
+				s < (rows[i]?.level ?? Infinity),
+		);
+	const stripRoom = (i: number) => (stripAt(i) === undefined ? 0 : STRIP);
 	const step = (n: number) =>
 		Math.max(TIGHT_LANE, Math.min(LANE, LANES_HEIGHT / Math.max(n, 1)));
 	// Room for the lines of a node that is selected later.
-	const spare = routed.length < shown.lines.length ? 5 * TIGHT_LANE : 0;
-	const around = (i: number) => 2 * PAD + (newLevel(i) ? LEVEL_GAP : 0);
+	const spare = input.more ? 5 * TIGHT_LANE : 0;
+	const around = (i: number) =>
+		2 * PAD + (newLevel(i) ? LEVEL_GAP : 0) + stripRoom(i);
 	const channelHeight = channels.map(
 		(c, i) =>
-			heights?.[i] ??
+			input.channels?.[i] ??
 			around(i) +
 				Math.max(i ? spare : 0, Math.max(0, c.size - 1) * step(c.size)),
 	);
@@ -332,20 +326,20 @@ export function layout(
 	const rowY: number[] = [];
 	const channelY: number[] = [];
 	let y = 0;
-	keys.forEach((_, i) => {
+	rows.forEach((r, i) => {
 		channelY.push(y);
 		y += channelHeight[i]!;
 		rowY.push(y);
-		y += CARD.height;
+		y += r.height;
 	});
 	channelY.push(y);
-	y += channelHeight[keys.length]!;
+	y += channelHeight[rows.length]!;
 
 	const boxes = new Map<string, Placed>();
 	let width = 0;
 	for (const [id, c] of cells) {
 		boxes.set(id, { x: c.col * COLUMN, y: rowY[row(c)]! });
-		width = Math.max(width, c.col * COLUMN + CARD.width);
+		width = Math.max(width, c.col * COLUMN + CARD_WIDTH);
 	}
 
 	// Where links leave and arrive: spread over each side of a card, in the order
@@ -370,7 +364,7 @@ export function layout(
 			.set(id, level ? (far < 0 ? -2e6 - far : 2e6 - far) : far);
 	};
 	for (const r of routes) {
-		put(fromSide(r), r.trunk, r.ax, r.line.contains ? r.ax : r.bx, r.level);
+		put(fromSide(r), r.trunk, r.ax, r.line.home ? r.ax : r.bx, r.level);
 		put(toSide(r), r.line.id, r.bx, r.ax, r.level);
 	}
 	const gap = (side: string) => Math.min(36, 130 / sides.get(side)!.size);
@@ -385,9 +379,9 @@ export function layout(
 				),
 			);
 
+	const heights = new Map(input.cards.map((c) => [c.id, c.height]));
 	const paths = new Map<string, string>();
 	const points = new Map<string, Point[]>();
-	const lengths = new Map<string, number>();
 	const labels = new Map<string, Placed>();
 	for (const r of routes) {
 		const { id } = r.line;
@@ -396,9 +390,12 @@ export function layout(
 		const bx =
 			r.bx +
 			offsets.get(`${toSide(r)} ${id}`)! +
-			(r.gutter === undefined ? 0 : 8);
-		const ay = rowY[row(r.a)]! + (r.out > row(r.a) ? CARD.height : 0);
-		const by = rowY[row(r.b)]! + (r.into > row(r.b) ? CARD.height : 0);
+			(r.gutter !== undefined ? 8 : r.line.home ? 0 : -8);
+		const ay =
+			rowY[row(r.a)]! +
+			(r.out > row(r.a) ? heights.get(r.line.from)! : 0);
+		const by =
+			rowY[row(r.b)]! + (r.into > row(r.b) ? heights.get(r.line.to)! : 0);
 		const y1 = laneY(r.out, lanes.get(r.trunk)!);
 		const corners: Point[] = [
 			[ax, ay],
@@ -418,45 +415,53 @@ export function layout(
 		corners.push([bx, by]);
 		points.set(id, corners);
 		paths.set(id, rounded(corners));
-		lengths.set(
-			id,
-			corners.reduce((sum, [x, z], i) => {
-				const [px, pz] = corners[i - 1] ?? [x, z];
-				return sum + Math.abs(x - px) + Math.abs(z - pz);
-			}, 0),
-		);
 		const channel = turn ? r.into : r.out;
 		const toMiddle = turn ? corners[3]![0] : ax;
+		const roomFrom = gap(fromSide(r)) >= 36;
+		const firstIsLonger =
+			Math.abs(ay - y1) > Math.abs(by - corners.at(-2)![1]);
 		if (!turn && stepIn[channel]! >= 17 && Math.abs(bx - ax) > 60)
 			labels.set(id, { x: (ax + bx) / 2, y: y1 });
+		// On a short end it would cover the arrowhead.
+		else if (!turn && roomFrom && firstIsLonger)
+			labels.set(id, { x: ax, y: (ay + y1) / 2 });
 		else if (gap(toSide(r)) >= 36 && Math.abs(bx - toMiddle) > 0)
 			labels.set(id, { x: bx, y: (by + corners.at(-2)![1]) / 2 });
-		else if (gap(fromSide(r)) >= 36)
-			labels.set(id, { x: ax, y: (ay + y1) / 2 });
+		else if (roomFrom) labels.set(id, { x: ax, y: (ay + y1) / 2 });
 	}
 
+	// The last channel has lanes below the last row, and then maybe a strip.
 	const bands: Band[] = [];
-	keys.forEach((k, i) => {
-		const level = Math.floor(k / 1000);
-		const end =
-			channelY[i + 1]! +
-			channelHeight[i + 1]! -
-			(newLevel(i + 1) ? LEVEL_GAP : 0);
-		const last = bands[bands.length - 1];
-		if (last?.level === level) last.height = end - last.y;
-		else {
-			const start = last ? last.y + last.height : 0;
-			bands.push({ level, y: start, height: end - start, count: 0 });
-		}
-	});
-	for (const n of shown.nodes)
-		bands.find((b) => b.level === n.level)!.count++;
+	for (let i = 0; i <= rows.length; i++) {
+		const strip = stripAt(i);
+		const last = bands.at(-1);
+		const end = channelY[i]! + channelHeight[i]!;
+		if (last && (strip !== undefined || newLevel(i) || i === rows.length))
+			last.height =
+				end - stripRoom(i) - (newLevel(i) ? LEVEL_GAP : 0) - last.y;
+		const below = () => {
+			const b = bands.at(-1);
+			return b ? b.y + b.height : 0;
+		};
+		if (strip !== undefined)
+			bands.push({ level: strip, y: below(), height: STRIP });
+		if (newLevel(i))
+			bands.push({
+				level: rows[i]!.level,
+				y: below(),
+				height: 0,
+				count: 0,
+			});
+	}
+	const byLevel = new Map(
+		bands.flatMap((b) => (b.count === undefined ? [] : [[b.level, b]])),
+	);
+	for (const c of input.cards) byLevel.get(c.level)!.count!++;
 	return {
 		boxes,
 		paths,
 		points,
 		labels,
-		lengths,
 		bands,
 		channels: channelHeight,
 		width,

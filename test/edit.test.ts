@@ -2,12 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
 	addLink,
 	addNode,
-	canMoveTo,
 	deleteNode,
 	duplicateWorkspace,
 	emptyWorkspace,
-	moveNode,
-	subtree,
 	updateLink,
 } from "../src/model/edit";
 import {
@@ -15,45 +12,61 @@ import {
 	parseWorkspaceFile,
 	serializeWorkspace,
 } from "../src/model/file";
+import { homesOf, indexGraph, inside } from "../src/model/graph";
+import { CONTAINS, DEPENDS_ON, RELATES_TO } from "../src/model/relationships";
 import { sampleWorkspace } from "../src/model/sample";
 
 const ws = sampleWorkspace();
 
 describe("editing", () => {
-	test("adding a child keeps the parent", () => {
-		const [next, id] = addNode(ws, {
-			name: "Coupons",
-			parentId: "checkout",
-		});
-		expect(next.nodes[id]?.parentId).toBe("checkout");
+	const contains = (of: typeof ws, id: string) => homesOf(indexGraph(of), id);
+
+	test("adding a node inside another links them", () => {
+		const [next, id] = addNode(ws, { name: "Coupons" }, "checkout");
+		expect(contains(next, id)).toEqual(["checkout"]);
 		expect(ws.nodes[id]).toBeUndefined();
 	});
 
-	test("deleting a node removes its subtree and its links", () => {
+	test("deleting a node keeps what has another home", () => {
 		const next = deleteNode(ws, "web");
 		expect(next.nodes.web).toBeUndefined();
-		expect(next.nodes["pay-card"]).toBeUndefined();
-		expect(next.links["pay-card--payments"]).toBeUndefined();
-		expect(next.links["mobile--payments"]).toBeDefined();
+		expect(next.nodes.guest).toBeUndefined();
+		// Pay with card is in Mobile app too.
+		expect(next.nodes["pay-card"]).toBeDefined();
+		expect(contains(next, "pay-card")).toEqual(["mobile"]);
+		expect(next.links["pay-card--payments"]).toBeDefined();
+		expect(next.links["search--inventory"]).toBeUndefined();
 	});
 
-	test("a node can't move into its own subtree", () => {
-		expect([...subtree(ws, "web")].sort()).toContain("pay-card");
-		expect(canMoveTo(ws, "web", "pay-card")).toBe(false);
-		expect(moveNode(ws, "web", "pay-card")).toBe(ws);
-		expect(moveNode(ws, "guest", "search").nodes.guest?.parentId).toBe(
-			"search",
-		);
-		expect(moveNode(ws, "guest", undefined).nodes.guest?.parentId).toBe(
-			undefined,
-		);
+	test("a node can have several homes, but can't be inside itself", () => {
+		expect([...inside(indexGraph(ws), "web")]).toContain("pay-card");
+		expect(addLink(ws, CONTAINS, "pay-card", "web")).toMatchObject({
+			kind: "circle",
+			circle: { ids: ["pay-card", "web", "checkout"] },
+		});
+		const added = addLink(ws, CONTAINS, "search", "guest");
+		if (!Array.isArray(added)) throw new Error("not added");
+		expect(contains(added[0], "guest")).toEqual(["checkout", "search"]);
 	});
 
 	test("links can't point at themselves or repeat", () => {
-		expect(addLink(ws, "web", "web")).toBe("self");
-		expect(addLink(ws, "pay-card", "payments")).toBe("duplicate");
-		const result = addLink(ws, "guest", "identity", "sign-in");
-		expect(Array.isArray(result)).toBe(true);
+		expect(addLink(ws, DEPENDS_ON, "web", "web")).toEqual({
+			kind: "self",
+		});
+		expect(addLink(ws, DEPENDS_ON, "pay-card", "payments")).toEqual({
+			kind: "duplicate",
+			linkId: "pay-card--payments",
+		});
+		// The other way round is another link, unless it is the same both ways.
+		expect(
+			Array.isArray(addLink(ws, DEPENDS_ON, "payments", "pay-card")),
+		).toBe(true);
+		expect(addLink(ws, RELATES_TO, "stock-badge", "filters")).toMatchObject(
+			{ kind: "duplicate" },
+		);
+		expect(
+			Array.isArray(addLink(ws, RELATES_TO, "pay-card", "payments")),
+		).toBe(true);
 	});
 
 	test("refining a link clears “keep as is”", () => {
@@ -77,8 +90,11 @@ describe("editing", () => {
 		const card = Object.values(copy.nodes).find(
 			(n) => n.name === "Pay with card",
 		);
-		const parent = card?.parentId ? copy.nodes[card.parentId] : undefined;
-		expect(parent?.name).toBe("Checkout");
+		const homes = contains(copy, card!.id);
+		expect(homes.map((h) => copy.nodes[h]?.name)).toEqual([
+			"Checkout",
+			"Mobile app",
+		]);
 	});
 });
 
@@ -98,16 +114,22 @@ describe("JSON files", () => {
 
 	test("broken references are dropped, not fatal", () => {
 		const file = JSON.parse(serializeWorkspace(ws));
-		file.workspace.nodes.web.parentId = "nope";
-		file.workspace.nodes.checkout.parentId = "guest"; // loop: guest is inside checkout
-		file.workspace.links.bad = { id: "bad", from: "web", to: "nope" };
+		const { links } = file.workspace;
+		links.bad = { ...links["payments--identity"], id: "bad", to: "nope" };
+		links.odd = { ...links["payments--identity"], id: "odd" };
+		links.odd.relationshipId = "nope";
+		// Web shop contains Checkout, which would contain Web shop.
+		links.loop = { ...links["web--checkout"], id: "loop" };
+		Object.assign(links.loop, { from: "guest", to: "web" });
+		file.workspace.types.story.levelId = "nope";
 		const back = parseWorkspaceFile(JSON.stringify(file));
-		expect(back.nodes.web?.parentId).toBeUndefined();
 		expect(back.links.bad).toBeUndefined();
-		expect(
-			back.nodes.checkout?.parentId === undefined ||
-				back.nodes.guest?.parentId === undefined,
-		).toBe(true);
+		expect(back.links.odd).toBeUndefined();
+		expect(back.links.loop).toBeUndefined();
+		expect(Object.keys(back.links)).toHaveLength(
+			Object.keys(ws.links).length,
+		);
+		expect(back.types.story?.levelId).toBeUndefined();
 	});
 
 	test("other files are rejected with a readable reason", () => {

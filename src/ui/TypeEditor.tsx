@@ -1,5 +1,5 @@
 import { Fragment, type Ref } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { newId } from "../model/edit";
 import {
 	KIND_LABEL,
@@ -25,15 +25,10 @@ import type {
 	PropertyKind,
 	StatusMeaning,
 } from "../model/types";
-import {
-	commit,
-	getState,
-	setState,
-	undo,
-	redo,
-	useStore,
-} from "../state/store";
+import { levelName, setTypeLevel } from "../model/levels";
+import { commit, getState, useStore } from "../state/store";
 import { MEANING_LABEL } from "./fields";
+import { ListAndBody } from "./ListAndBody";
 import { Icon } from "./icons";
 
 function kindSummary(prop: PropertyDef): string {
@@ -135,7 +130,7 @@ function OptionsEditor({ type, prop }: { type: NodeType; prop: PropertyDef }) {
 		editProp(type.id, prop.id, { options: next }, key);
 	const lastRef = useRef<HTMLInputElement>(null);
 	const [focusLast, setFocusLast] = useState(false);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (focusLast) {
 			lastRef.current?.select();
 			setFocusLast(false);
@@ -541,6 +536,37 @@ function TypeBody({ type }: { type: NodeType }) {
 				</button>
 			</div>
 			<div class="type-default">
+				<label class="check" for="type-level">
+					Level
+				</label>
+				<select
+					id="type-level"
+					class="input sm"
+					value={type.levelId ?? ""}
+					onChange={(e) =>
+						commit(
+							setTypeLevel(
+								getState().ws,
+								type.id,
+								e.currentTarget.value || undefined,
+							),
+						)
+					}
+				>
+					<option value="">No level</option>
+					{ws.levels.map((l, i) => (
+						<option key={l.id} value={l.id}>
+							{i + 1}. {levelName(ws, i)}
+						</option>
+					))}
+				</select>
+				<span class="muted">
+					{ws.levels.length
+						? "The row of the map for nodes whose first type this is."
+						: "There are no levels yet. Make them in the Levels tab."}
+				</span>
+			</div>
+			<div class="type-default">
 				<label class="check">
 					<input
 						type="checkbox"
@@ -643,132 +669,44 @@ function TypeBody({ type }: { type: NodeType }) {
 	);
 }
 
-export function TypeEditor({ initial }: { initial?: string }) {
+/** The tab for types: a list, and the chosen one. */
+export function TypesTab({ initial }: { initial?: string }) {
 	const ws = useStore((s) => s.ws);
-	const canUndo = useStore((s) => s.past.length > 0);
-	const canRedo = useStore((s) => s.future.length > 0);
-	const types = Object.values(ws.types).sort((a, b) =>
-		a.name.localeCompare(b.name),
-	);
-	const [currentId, setCurrentId] = useState(initial ?? types[0]?.id);
-	const current = (currentId && ws.types[currentId]) || types[0];
 	const counts = new Map<string, number>();
 	for (const n of Object.values(ws.nodes))
 		for (const id of n.typeIds) counts.set(id, (counts.get(id) ?? 0) + 1);
-	const ref = useRef<HTMLDialogElement>(null);
-	useEffect(() => {
-		const d = ref.current;
-		if (d && !d.open) d.showModal();
-	}, []);
-	const close = () => setState({ dialog: null });
-	const create = () => {
-		const [next, id] = addType(getState().ws, "New type");
-		commit(next);
-		setCurrentId(id);
-		requestAnimationFrame(() =>
-			(
-				document.getElementById("type-name") as HTMLInputElement | null
-			)?.select(),
-		);
-	};
+	const types = Object.values(ws.types).sort((a, b) =>
+		a.name.localeCompare(b.name),
+	);
 	return (
-		<dialog
-			ref={ref}
-			class="modal types"
-			aria-labelledby="types-title"
-			onClose={close}
-			onKeyDown={(e) => {
-				const t = e.target as HTMLElement;
-				if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-				if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-					e.preventDefault();
-					e.shiftKey ? redo() : undo();
-				}
+		<ListAndBody
+			label="Types"
+			find="Find a type"
+			add="New type"
+			items={types.map((t) => ({
+				id: t.id,
+				name: t.name || "Untitled type",
+				tag: t.addToNew ? "new nodes" : undefined,
+				count: counts.get(t.id) ?? 0,
+			}))}
+			initial={initial}
+			create={() => {
+				const [next, id] = addType(getState().ws, "New type");
+				commit(next);
+				return [id, "type-name"];
 			}}
-		>
-			<div class="mh">
-				<Icon name="types" />
-				<h2 id="types-title">Node types</h2>
-				<span class="muted">{ws.name}</span>
-				<button
-					type="button"
-					class="btn ic"
-					aria-label="Close"
-					onClick={close}
-				>
-					<Icon name="x" />
-				</button>
-			</div>
-			<div class="tw">
-				<nav class="tl" aria-label="Types">
-					{types.map((t) => (
-						<button
-							key={t.id}
-							type="button"
-							class={`mi${t.id === current?.id ? " on" : ""}`}
-							aria-current={
-								t.id === current?.id ? "true" : undefined
-							}
-							onClick={() => setCurrentId(t.id)}
-						>
-							<span class="mi-text">
-								{t.name || "Untitled type"}
-							</span>
-							{t.addToNew && <em class="tag">new nodes</em>}
-							<small>{counts.get(t.id) ?? 0}</small>
-						</button>
-					))}
-					{types.length > 0 && <hr class="msep" />}
-					<button type="button" class="mi acc" onClick={create}>
-						<Icon name="plus" />
-						New type
-					</button>
-				</nav>
-				{current ? (
-					<TypeBody key={current.id} type={current} />
-				) : (
-					<div class="tb empty-types">
-						<h3>No types yet</h3>
-						<p class="muted">
-							A type is a kind of node, like “Service” or “Story”,
-							with the properties every node of that kind has. A
-							node can have several. Nodes without a type are base
-							nodes: just a name and a description.
-						</p>
-						<button type="button" class="btn p" onClick={create}>
-							<Icon name="plus" />
-							New type
-						</button>
-					</div>
-				)}
-			</div>
-			<div class="mf">
-				<button
-					type="button"
-					class="btn o"
-					disabled={!canUndo}
-					onClick={undo}
-					title="Undo (Ctrl+Z)"
-				>
-					<Icon name="undo" />
-					Undo
-				</button>
-				<button
-					type="button"
-					class="btn ic o"
-					disabled={!canRedo}
-					onClick={redo}
-					aria-label="Redo"
-					title="Redo (Ctrl+Shift+Z)"
-				>
-					<Icon name="redo" />
-				</button>
-				<span class="sp" />
-				<span class="muted">Changes save as you go.</span>
-				<button type="button" class="btn p" onClick={close}>
-					Done
-				</button>
-			</div>
-		</dialog>
+			body={(id) => <TypeBody key={id} type={ws.types[id]!} />}
+			empty={
+				<>
+					<h3>No types yet</h3>
+					<p class="muted">
+						A type is a kind of node, like “Service” or “Story”,
+						with the properties every node of that kind has. A node
+						can have several. Nodes without a type are base nodes:
+						just a name and a description.
+					</p>
+				</>
+			}
+		/>
 	);
 }

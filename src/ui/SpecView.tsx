@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
 	endpointView,
 	foldableKeys,
@@ -9,9 +9,9 @@ import {
 	type SpecField,
 	type SpecRow,
 } from "../model/apiView";
-import { ancestors } from "../model/graph";
+import { wayTo } from "../model/graph";
 import { nodeProperties } from "../model/schema";
-import { select, setState, useStore } from "../state/store";
+import { derive, select, setState, useStore } from "../state/store";
 import { Icon } from "./icons";
 
 /** "/orders/{orderId}" with its parameters picked out. */
@@ -290,12 +290,14 @@ export function SpecDialog({ id }: { id: string }) {
 	const ref = useRef<HTMLDialogElement>(null);
 	const node = ws.nodes[id];
 	const spec = useMemo(() => node && endpointView(ws, node), [ws, node]);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const d = ref.current;
 		if (d && !d.open) d.showModal();
 	}, []);
 	if (!node || !spec) return null;
-	const path = ancestors(ws, id).map((a) => ws.nodes[a]?.name || "Untitled");
+	const path = wayTo(derive(ws).idx, id).map(
+		(a) => ws.nodes[a]?.name || "Untitled",
+	);
 	const edit = () => {
 		ref.current?.close();
 		select({ kind: "node", id });

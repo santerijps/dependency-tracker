@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { bigWorkspace } from "./big-workspace.mjs";
 import { audit } from "./verify-audit.mjs";
 import { stressWorkspace } from "./verify-stress.mjs";
 
@@ -20,6 +21,8 @@ const ROOT = resolve(import.meta.dirname, "..");
 const DIST = join(ROOT, "dist");
 const OUT = join(ROOT, "verify-output");
 const PETSTORE = join(ROOT, "test/fixtures/petstore.yaml");
+/** Workspaces of version 2, from before levels and relationships. */
+const OLD = join(ROOT, "test/fixtures/v1-results.json");
 
 const VIEWS = {
 	desktop: { viewport: { width: 1440, height: 900 }, colorScheme: "light" },
@@ -105,7 +108,7 @@ class Tester {
 
 	node(name) {
 		return this.page.locator(
-			`.react-flow__node:has(:is(.card-name, .cell-name, .bar-head > b):text-is(${JSON.stringify(name)}))`,
+			`.react-flow__node:has(.card-name:text-is(${JSON.stringify(name)}))`,
 		);
 	}
 
@@ -119,9 +122,7 @@ class Tester {
 
 	/** Selects a node by its name, not by whatever is in the middle of its card. */
 	async select(name) {
-		await this.node(name)
-			.locator(".card-name, .cell-name, .bar-head > b")
-			.click();
+		await this.node(name).locator(".card-name").click();
 		await this.settle();
 	}
 
@@ -142,11 +143,78 @@ class Tester {
 		);
 	}
 
-	async expand(name) {
-		// Opening a node can push others off the canvas or under the controls.
+	/** Opens what is in a node, or closes it. */
+	async open(name) {
+		await this.fit();
+		await this.node(name).locator(".exp").click();
+		await this.settle();
+	}
+
+	async fit() {
 		await this.button("Fit to screen").click();
 		await this.settle();
-		await this.node(name).locator(".exp").click();
+	}
+
+	/** Opens one of the filter menus. */
+	async filter(label) {
+		await this.page
+			.locator(".filter-btn")
+			.filter({ has: this.page.getByText(label, { exact: true }) })
+			.click();
+		return this.page.locator(".filter-pop");
+	}
+
+	/** Chooses in a filter menu, and closes it. */
+	async choose(label, name, action) {
+		const menu = await this.filter(label);
+		if (action)
+			await menu
+				.getByRole("button", {
+					name: `${action}: ${name}`,
+					exact: true,
+				})
+				.click();
+		else
+			await menu
+				.locator("label", {
+					has: this.page.getByText(name, { exact: true }),
+				})
+				.click();
+		await this.page.keyboard.press("Escape");
+		await this.settle();
+	}
+
+	/** A line on the map, by what its links say. */
+	line(text) {
+		return this.page.locator(
+			`.react-flow__edge[aria-label*=${JSON.stringify(text)}]`,
+		);
+	}
+
+	/** Clicks a line, where a click on the middle of its box would miss it. */
+	async clickLine(text) {
+		const at = await this.page
+			.locator(`.react-flow__edge[aria-label^=${JSON.stringify(text)}]`)
+			.first()
+			.locator(".link")
+			.evaluate((el) => {
+				const p = el
+					.getPointAtLength(el.getTotalLength() * 0.5)
+					.matrixTransform(el.getScreenCTM());
+				return [p.x, p.y];
+			});
+		await this.page.mouse.click(...at);
+		await this.settle();
+	}
+
+	async model(tab) {
+		await this.button("Model", false).first().click();
+		await this.dialog.getByRole("tab", { name: tab }).click();
+	}
+
+	async done() {
+		await this.dialog.locator(".mf .btn.p").click();
+		await this.gone(this.page.locator("dialog"), "the dialog");
 		await this.settle();
 	}
 
@@ -230,46 +298,167 @@ const FLOWS = {
 		await t.button("Node", false).first().click();
 		await t.page.keyboard.type("Billing");
 		await t.page.getByLabel("Description").fill("Invoices and receipts");
-		await t.button("Add child").click();
+		await t.button("Add inside").click();
 		await t.page.keyboard.type("Invoice");
-		await t.shot("child");
-		await t.count(t.node("Invoice"), 1, "child in its opened parent");
-		await t.page
-			.getByLabel("Part of")
-			.selectOption({ label: "Mobile app" });
-		await t.settle();
-		await t.select("Mobile app");
-		await t.sees("Children (1)", t.panel);
+		await t.shot("inside");
+		await t.count(t.node("Invoice"), 1, "node inside the opened one");
+		await t.inView("Invoice");
+		// A second home, found by searching.
+		await t.button("Put in another too").click();
+		await t.panel.locator(".picker input").fill("mobile");
+		await t.shot("pick-a-home");
+		await t.page.keyboard.press("Enter");
+		await t.count(t.panel.locator(".home-btn"), 2, "homes");
+		await t.shot("two-homes");
+		await t.goTo("Mobile app");
+		await t.sees("Made of (2)", t.panel);
+		// A node can't go inside itself: the picker says why.
+		await t.button("Put in a node").click();
+		await t.panel.locator(".picker input").fill("invoice");
+		await t.sees("would be inside itself", t.panel);
+		await t.shot("no-circle");
+		await t.page.keyboard.press("Escape");
 		await t.button("Delete node").click();
-		await t.shot("delete-with-children");
-		await t.sees("1 node inside it", t.dialog);
+		await t.count(t.node("Mobile app"), 0, "node with nothing of its own");
+		await t.page.locator(".toast").getByText("Undo").click();
+		await t.goTo("Web shop");
+		await t.button("Delete node").click();
+		await t.sees("Stays:", t.dialog);
+		await t.shot("delete-with-contents");
 		await t.dialog.getByRole("button", { name: "Delete" }).click();
-		await t.count(t.node("Mobile app"), 0, "deleted node");
+		await t.count(t.node("Web shop"), 0, "deleted node");
 		await t.shot("deleted-toast");
 		await t.page.locator(".toast").getByText("Undo").click();
-		await t.count(t.node("Mobile app"), 1, "node after undo");
+		await t.goTo("Pay with card");
+		await t.count(t.panel.locator(".home-btn"), 2, "homes after undo");
+		await t.button("Take out of Mobile app").click();
+		await t.count(t.panel.locator(".home-btn"), 1, "home left");
 	},
 
-	async graph(t) {
+	async map(t) {
 		await t.sample();
-		await t.shot("closed");
-		await t.expand("Web shop");
+		await t.shot("start");
+		await t.open("Web shop");
 		await t.shot("one-open");
-		await t.expand("Checkout");
-		await t.expand("Product search");
-		await t.expand("Payments API");
-		await t.button("Fit to screen").click();
-		await t.shot("all-open");
-		await t.count(t.node("Guest checkout"), 1, "nested child");
 		await t.inView("Web shop");
-		await t.inView("Identity service");
+		await t.open("Checkout");
+		await t.count(t.node("Guest checkout"), 1, "opened node");
+		await t.count(t.node("Filters"), 0, "node that is still hidden");
+		await t.shot("two-open");
+		await t.open("Web shop");
+		await t.count(t.node("Checkout"), 0, "node after closing");
+		await t.page.locator(".strip-btn").first().click();
+		await t.count(t.node("Checkout"), 1, "node of the shown level");
+		await t.shot("level-shown");
 		await t.button("Zoom in").click();
 		await t.button("Zoom out").click();
-		await t.button("Collapse all").click();
-		await t.count(t.node("Checkout"), 0, "child after collapsing");
-		await t.shot("collapsed-toast");
+		await t.button("Top level", false).click();
+		await t.count(t.node("Checkout"), 0, "node back at the top level");
+		await t.shot("top-level-toast");
 		await t.page.locator(".toast").getByText("Undo").click();
-		await t.count(t.node("Guest checkout"), 1, "child after undo");
+		await t.count(t.node("Checkout"), 1, "node after undo");
+	},
+
+	async filters(t) {
+		await t.sample();
+		await t.filter("Levels");
+		await t.shot("levels");
+		await t.page.keyboard.press("Escape");
+		await t.choose("Levels", "Story", "Down to here");
+		await t.count(t.page.locator(".react-flow__node-card"), 15, "cards");
+		await t.shot("everything");
+		await t.filter("Types");
+		await t.page.getByLabel("Find a type").fill("end");
+		await t.count(t.page.locator(".filter-row"), 1, "type found");
+		await t.shot("types-search");
+		await t.page.getByLabel("Find a type").fill("zzz");
+		await t.sees("Nothing found.");
+		await t.page.keyboard.press("Escape");
+		await t.choose("Types", "Story", "Only");
+		await t.count(t.node("Web shop"), 0, "node of a hidden type");
+		await t.count(t.node("Filters"), 1, "node of the only type");
+		await t.shot("only-stories");
+		await t.button("Clear filters").click();
+		await t.count(t.node("Web shop"), 1, "node after clearing");
+		await t.filter("Relationships");
+		await t.shot("relationships");
+		await t.page.keyboard.press("Escape");
+		await t.choose("Relationships", "depends on");
+		await t.count(t.line("depends on"), 0, "hidden lines");
+		await t.choose("Relationships", "depends on");
+		await t.filter("Lines");
+		await t.shot("lines");
+		await t.page.keyboard.press("Escape");
+		await t.choose("Lines", "Of the selected node");
+		await t.count(t.page.locator(".react-flow__edge"), 0, "lines");
+		await t.select("Checkout");
+		await t.count(t.page.locator(".react-flow__edge"), 3, "own lines");
+		await t.shot("lines-of-selected");
+		await t.choose("Types", "Feature");
+		await t.choose("Types", "Story");
+		await t.choose("Types", "Endpoint");
+		await t.choose("Levels", "3. Story");
+		await t.shot("moved-lines");
+	},
+
+	async views(t) {
+		await t.sample();
+		await t.filter("View");
+		await t.shot("menu");
+		await t.button("Apps and features").click();
+		await t.count(t.node("Checkout"), 1, "node of the view");
+		await t.count(t.node("Payments API"), 0, "node of a hidden type");
+		await t.shot("view");
+		await t.choose("Types", "Service");
+		await t.filter("View");
+		await t.button("Save this view…").click();
+		await t.page.keyboard.type("My view");
+		await t.shot("save");
+		await t.dialog.getByRole("button", { name: "Save" }).click();
+		await t.sees("My view", t.page.locator(".filters"));
+		await t.filter("View");
+		await t.button("Rename My view").click();
+		await t.dialog.getByLabel("Name").fill("Renamed view");
+		await t.dialog.getByRole("button", { name: "Rename" }).click();
+		await t.filter("View");
+		await t.button("Update Products only").click();
+		await t.button("Delete Renamed view").click();
+		await t.count(t.page.locator(".filter-row.view"), 2, "views left");
+		await t.shot("updated");
+	},
+
+	async "show-only"(t) {
+		await t.sample();
+		await t.select("Payments API");
+		await t.page.keyboard.press("o");
+		await t.sees("Showing only", t.page.locator(".only"));
+		await t.count(t.node("Web shop"), 0, "node that isn't linked to it");
+		await t.count(t.node("Identity service"), 1, "linked node");
+		await t.count(t.node("Pay with card"), 1, "linked node from below");
+		await t.shot("one");
+		await t.node("Identity service").locator(".card-name").dblclick();
+		await t.sees("Identity service", t.page.locator(".only"));
+		await t.shot("next");
+		await t.button("Previous").click();
+		await t.select("Mobile app");
+		await t.button("Show this too").click();
+		await t.count(t.page.locator(".only-chip"), 2, "chosen nodes");
+		await t.shot("two");
+		await t.button("Remove Mobile app").click();
+		await t.count(t.page.locator(".only-chip"), 1, "chosen node");
+		await t.button("Back to the map").click();
+		await t.gone(t.page.locator(".only"), "the bar");
+		await t.count(t.node("Web shop"), 1, "node of the map");
+		// From the search, and back with Esc.
+		await t.page.keyboard.press("/");
+		await t.dialog.getByRole("combobox").fill("filters");
+		await t.page.keyboard.press("Shift+Enter");
+		await t.sees("Filters", t.page.locator(".only"));
+		await t.count(t.node("Stock badge"), 1, "related node");
+		await t.shot("from-search");
+		await t.page.keyboard.press("Escape");
+		await t.page.keyboard.press("Escape");
+		await t.gone(t.page.locator(".only"), "the bar after Esc");
 	},
 
 	async peek(t) {
@@ -278,7 +467,7 @@ const FLOWS = {
 			await t.node("Web shop").locator(".card-name").hover();
 			await t.page.locator(".peek").waitFor();
 			await t.shot("hover");
-			await t.page.mouse.move(5, 400);
+			await t.page.mouse.move(5, 300);
 			await t.gone(t.page.locator(".peek"), "the hover peek");
 		}
 		await t.button("All properties of Payments API").click();
@@ -291,78 +480,211 @@ const FLOWS = {
 	async links(t) {
 		await t.sample();
 		await t.button("Link", false).first().click();
-		await t.sees("Click the node that needs something");
+		await t.sees("Click the first node");
 		await t.shot("link-mode");
 		await t.select("Mobile app");
 		await t.select("Inventory service");
-		await t.page.getByLabel("Needs").fill("stock counts");
+		await t.page.getByLabel("Note").fill("stock counts");
 		await t.shot("new-link");
 		await t.count(
-			t.button("Link: Mobile app requires Inventory service", false),
+			t.line("Mobile app depends on Inventory service"),
 			1,
 			"new link",
 		);
+		await t.button("Turn around").click();
+		await t.count(
+			t.line("Inventory service depends on Mobile app"),
+			1,
+			"turned link",
+		);
+		await t.page.getByLabel("Relationship").selectOption("relates-to");
+		await t.count(
+			t.line("Inventory service relates to Mobile app"),
+			1,
+			"link of another relationship",
+		);
+		await t.shot("relates");
 		await t.button("Link", false).first().click();
-		await t.select("Mobile app");
 		await t.page.keyboard.press("Escape");
 		await t.gone(t.page.locator(".hint"), "link mode after Esc");
 		await t.page.keyboard.press("Escape");
-		await t.button("Fit to screen").click();
-		await t.settle();
-		// Dragging from a node's handle does the same.
+		await t.fit();
+		// Dragging from a node's dot does the same, with the relationship used last.
 		const from = await t
 			.node("Mobile app")
 			.locator(".react-flow__handle.source")
 			.boundingBox();
 		const to = await t.node("Identity service").boundingBox();
-		await t.page.mouse.move(
-			from.x + 6, // the dot beside the handle, which has no size itself
-			from.y,
-		);
+		await t.page.mouse.move(from.x, from.y);
 		await t.page.mouse.down();
 		await t.page.mouse.move(to.x + 30, to.y + 30, { steps: 8 });
 		await t.page.mouse.move(to.x + 2, to.y + to.height / 2, { steps: 4 });
 		await t.page.mouse.up();
 		await t.count(
-			t.button("Link: Mobile app requires Identity service", false),
+			t.line("Mobile app relates to Identity service"),
 			1,
 			"dragged link",
 		);
 		await t.button("Delete link").click();
 		await t.count(
-			t.button("Link: Mobile app requires Identity service", false),
+			t.line("Mobile app relates to Identity service"),
 			0,
 			"deleted link",
 		);
 	},
 
-	async paths(t) {
+	async "link-panel"(t) {
 		await t.sample();
-		await t
-			.button("Rolled-up link: Web shop requires Payments API", false)
-			.click();
-		await t.sees("Pay with card", t.panel);
-		await t.shot("path-panel");
-		await t.button("Reveal path").click();
+		// From something inside Web shop, so the line is moved up.
+		await t.clickLine("Pay with card depends on Payments API");
+		await t.sees("In progress (not done)", t.panel);
+		await t.shot("moved-up");
+		await t.button("Show both ends").click();
 		await t.count(t.node("Pay with card"), 1, "revealed node");
 		await t.inView("Pay with card");
 		await t.inView("Payments API");
 		await t.count(t.node("Search box"), 0, "node that wasn't needed");
 		await t.shot("revealed");
-		await t.button("Zoom to path").click();
+		await t.button("Zoom to it").click();
+		await t.button("Show only these two").click();
+		await t.count(t.page.locator(".only-chip"), 2, "chosen ends");
+		await t.button("Back to the map").click();
 		await t.goTo("Mobile app");
-		await t.panel.locator(".list-btn").first().click();
+		await t.panel
+			.locator("section", { hasText: "Relies on" })
+			.locator(".list-btn")
+			.click();
 		await t.sees("Rough link.", t.panel);
 		await t.button("Refine…").click();
 		await t.shot("refine");
 		await t.page
-			.getByLabel("Dependency (what is needed)")
+			.getByLabel("To, or something inside it")
 			.selectOption({ label: "Payments API › Refund payment" });
 		await t.sees("Refund payment", t.panel);
+		// Several links in one line.
+		await t.button("Top level", false).click();
+		await t.settle();
+		await t.page.locator(".count").first().click();
+		await t.sees("2 links in this line", t.panel);
+		await t.shot("several");
+	},
+
+	async levels(t) {
+		await t.sample();
+		await t.model("Levels");
+		await t.shot("levels");
+		await t.button("Add level").click();
+		await t.page.keyboard.type("Company");
+		const names = () =>
+			t.dialog
+				.locator(".lv-name")
+				.evaluateAll((all) => all.map((el) => el.value).join());
+		await t.button("Move Company up").click();
+		expect(
+			(await names()) === "Product,Feature,Company,Story",
+			"the level to move up",
+		);
+		await t.dialog.locator(".lv-grip").nth(2).focus();
+		await t.page.keyboard.press("ArrowUp");
+		await t.page.waitForTimeout(80);
+		expect(
+			(await names()) === "Product,Company,Feature,Story",
+			"the level to move with the keyboard",
+		);
+		const grip = await t.dialog.locator(".lv-grip").nth(1).boundingBox();
+		const top = await t.dialog.locator(".lv").nth(0).boundingBox();
+		await t.page.mouse.move(grip.x + 10, grip.y + 10);
+		await t.page.mouse.down();
+		await t.page.mouse.move(grip.x + 10, top.y + 12, { steps: 5 });
+		await t.shot("dragging");
+		await t.page.mouse.up();
+		expect(
+			(await names()) === "Company,Product,Feature,Story",
+			"the level to move by dragging",
+		);
+		await t.page
+			.getByLabel("Add a type to Company")
+			.selectOption({ label: "App (now Product)" });
+		await t.button("Take Service off Product").click();
+		await t.sees("No level", t.dialog);
+		await t.shot("changed");
+		await t.button("Delete Feature").click();
+		await t.done();
+		await t.sees("Company", t.page.locator(".canvas"));
+		await t.shot("map");
+	},
+
+	async relationships(t) {
+		await t.sample();
+		await t.model("Relationships");
+		await t.dialog.getByRole("button", { name: "depends on" }).click();
+		await t.shot("built-in");
+		await t.button("New relationship").click();
+		await t.page.keyboard.type("deploys after");
+		await t.page.getByLabel("Read backwards").fill("deploys before");
+		await t.page.getByLabel("Can block").check();
+		await t.page.getByLabel("Never in a circle").check();
+		await t.page
+			.getByLabel("From", { exact: true })
+			.selectOption({ label: "Service" });
+		await t.page
+			.getByLabel("To", { exact: true })
+			.selectOption({ label: "Service" });
+		await t.button("Add rule").click();
+		await t.page
+			.getByLabel("What to check")
+			.selectOption({ label: "Prod" });
+		await t.page.getByLabel("Prod value").selectOption("deployed");
+		await t.page.getByLabel("When no rule matches").selectOption("blocked");
+		await t.page.getByTitle("pink").click();
+		await t.shot("own");
+		await t.done();
+		// Payments API may only go out after the inventory service is in prod.
+		await t.button("Link", false).first().click();
+		await t.select("Payments API");
+		await t.select("Inventory service");
+		await t.page
+			.getByLabel("Relationship")
+			.selectOption({ label: "deploys after" });
+		await t.sees("No rule of “deploys after” matched", t.panel);
+		await t.sees("3 blocked", t.page.locator(".foot"));
+		await t.shot("blocks");
+		await t.goTo("Inventory service");
+		await t.panel.getByLabel("Prod").selectOption("deployed");
+		await t.sees("2 blocked", t.page.locator(".foot"));
+		// Back again, from the selected node, would close a circle.
+		await t.button("Link", false).first().click();
+		await t.select("Payments API");
+		await t.sees("may not go in a circle", t.page.locator(".toast"));
+		await t.shot("no-circle");
+		await t.goTo("Mobile app");
+		await t.panel
+			.locator("section", { hasText: "Relies on" })
+			.locator(".list-btn")
+			.click();
+		await t.sees("can’t be used here", t.panel);
+		await t.panel.getByText("can’t be used here").click();
+		await t.shot("not-for-these");
+		await t.page.keyboard.press("Escape");
+		await t.model("Relationships");
+		await t.dialog.getByRole("button", { name: "deploys after" }).click();
+		await t.dialog
+			.getByRole("button", { name: "Delete", exact: true })
+			.click();
+		await t.shot("delete");
+		await t.dialog
+			.getByRole("alertdialog")
+			.getByRole("button", { name: "Delete" })
+			.click();
+		await t.count(
+			t.dialog.getByRole("button", { name: "deploys after" }),
+			0,
+			"relationship",
+		);
 	},
 
 	async types(t) {
-		await t.page.keyboard.press("t");
+		await t.model("Types");
 		await t.shot("no-types");
 		await t.dialog.getByRole("button", { name: "New type" }).last().click();
 		await t.page.waitForTimeout(100);
@@ -388,12 +710,11 @@ const FLOWS = {
 		await t.shot("every-kind");
 		await t.page.getByLabel("A enum is the status").click();
 		await t.button("Add option").click();
-		await t.page.waitForTimeout(80);
 		await t.page.keyboard.type("Done");
 		await t.shot("status-options");
 		await t.page.getByLabel("Add to new nodes").check();
 		await t.shot("default-type");
-		await t.dialog.locator(".mf .btn.p").click();
+		await t.done();
 		await t.page.keyboard.press("n");
 		await t.page.keyboard.type("Typed node");
 		await t.page.getByLabel("A text").fill("Some words");
@@ -425,13 +746,13 @@ const FLOWS = {
 
 	async status(t) {
 		await t.sample();
-		await t.sees("2 blocked", t.page.locator(".summary"));
+		await t.sees("2 blocked", t.page.locator(".foot"));
 		await t.select("Identity service");
 		await t.panel.getByLabel("Status").selectOption({ index: 0 });
-		await t.sees("3 blocked", t.page.locator(".summary"));
+		await t.sees("3 blocked", t.page.locator(".foot"));
 		await t.shot("blocks-dependents");
 		await t.goTo("Checkout");
-		await t.sees("Can’t be Done while", t.panel);
+		await t.sees("Can’t be Done until", t.panel);
 		await t.shot("done-greyed-out");
 	},
 
@@ -443,19 +764,24 @@ const FLOWS = {
 		await t.shot("sample-rules");
 		await t.button("Add rule").click();
 		const rule = t.panel.locator(".rule-list > .rule").nth(2);
-		await rule
-			.getByLabel("Property of the target")
-			.selectOption({ label: "target.Owner" });
+		await rule.getByLabel("What to check").selectOption({ label: "Owner" });
 		await rule.getByLabel("Owner value").fill("Stock team");
 		await rule.getByRole("button", { name: "Group" }).click();
-		await rule
-			.locator(".nested")
-			.getByLabel("Property of the target")
-			.selectOption({ label: "target.Status" });
-		await rule
-			.locator(".nested")
+		const nested = rule.locator(".nested");
+		await nested
+			.getByLabel("What to check")
+			.selectOption({ label: "Status" });
+		await nested
 			.getByLabel("Comparison")
 			.selectOption({ label: "is one of" });
+		await nested
+			.getByRole("button", { name: "Condition", exact: true })
+			.click();
+		await nested
+			.getByLabel("What to check")
+			.last()
+			.selectOption({ label: "Progress" });
+		await nested.getByLabel("Partly done").check();
 		await rule.scrollIntoViewIfNeeded();
 		await t.shot("nested-group");
 		await t.button("Delete rule 3").click();
@@ -537,13 +863,17 @@ const FLOWS = {
 
 	async persistence(t) {
 		await t.sample();
-		await t.expand("Web shop");
+		await t.open("Web shop");
 		await t.select("Mobile app");
 		await t.page.locator("#node-name").fill("Kept after reload");
 		await t.page.waitForTimeout(600);
 		await t.page.reload();
 		await t.count(t.node("Kept after reload"), 1, "saved edit");
-		await t.count(t.node("Checkout"), 1, "child still open");
+		await t.count(t.node("Checkout"), 1, "node still shown");
+		await t.select("Checkout");
+		await t.page.keyboard.press("o");
+		await t.page.reload();
+		await t.sees("Checkout", t.page.locator(".only"));
 	},
 
 	async "import-export"(t) {
@@ -555,7 +885,7 @@ const FLOWS = {
 		await t.sees("Sample: web shop (imported)", t.page.locator(".ws-name"));
 		await t.count(t.node("Payments API"), 1, "imported node");
 		const broken = JSON.parse(file);
-		Object.values(broken.workspace.nodes)[0].parentId = "nowhere";
+		Object.values(broken.workspace.types)[0].levelId = "nowhere";
 		Object.values(broken.workspace.links)[0].to = "nobody";
 		await t.importJson(broken);
 		await t.sees("Import anyway", t.dialog);
@@ -572,6 +902,52 @@ const FLOWS = {
 			navigator.clipboard.readText(),
 		);
 		expect(copied.includes("Dependency Tracker"), "the guide to be copied");
+	},
+
+	async upgrade(t) {
+		const old = JSON.parse(readFileSync(OLD, "utf8"));
+		await t.importJson(old.sample.file);
+		await t.sees("from the previous version", t.dialog);
+		await t.shot("suggested-levels");
+		await t.done();
+		await t.count(t.node("Web shop"), 1, "node");
+		await t.sees("2 blocked", t.page.locator(".foot"));
+		await t.shot("map");
+		// One that was saved in this browser keeps a copy of how it was.
+		await t.page.waitForTimeout(500);
+		await t.page.evaluate(async (ws) => {
+			const db = await new Promise((done) => {
+				const open = indexedDB.open("dependency-tracker");
+				open.onsuccess = () => done(open.result);
+			});
+			const store = db
+				.transaction("workspaces", "readwrite")
+				.objectStore("workspaces");
+			const all = await new Promise((done) => {
+				const get = store.getAll();
+				get.onsuccess = () => done(get.result);
+			});
+			for (const w of all) store.put({ ...ws, id: w.id });
+			await new Promise((done) => (store.transaction.oncomplete = done));
+		}, old.sample.file.workspace);
+		await t.page.reload();
+		await t.sees("from the previous version", t.dialog);
+		await t.done();
+		await t.count(t.node("Web shop"), 1, "node after the upgrade");
+		await t.menu();
+		await t.shot("menu");
+		const download = t.page.waitForEvent("download");
+		await t.button("Export old copy").click();
+		const copy = JSON.parse(
+			readFileSync(await (await download).path(), "utf8"),
+		);
+		expect(copy.version === 2, "the copy to be as it was");
+		await t.menu("Delete old copy…");
+		await t.shot("delete-copy");
+		await t.dialog.getByRole("button", { name: "Delete old copy" }).click();
+		await t.sees("Deleted the old copy");
+		await t.menu();
+		await t.count(t.button("Export old copy"), 0, "copy left");
 	},
 
 	async openapi(t) {
@@ -629,23 +1005,77 @@ const FLOWS = {
 			t.page.evaluate(() => document.activeElement?.dataset?.id);
 		await t.node("Web shop").focus();
 		await t.page.keyboard.press("ArrowRight");
-		expect((await focused()) !== "web", "an arrow key to move focus");
+		await t.settle();
+		// On a narrow screen another card is beside it.
+		expect(
+			["payments", "inventory"].includes(await focused()),
+			"an arrow key to move focus",
+		);
 		await t.node("Web shop").focus();
 		await t.page.keyboard.press("Enter");
 		await t.sees("Web shop", t.panel);
 		await t.node("Web shop").focus();
 		await t.page.keyboard.press("Enter");
-		await t.count(t.node("Checkout"), 1, "child opened with Enter");
+		await t.count(t.node("Checkout"), 1, "node opened with Enter");
+		await t.page.keyboard.press("ArrowDown");
+		await t.settle();
+		expect((await focused()) === "checkout", "down to go inside");
+		await t.page.keyboard.press("ArrowUp");
+		await t.settle();
+		expect((await focused()) === "web", "up to go to the home");
 		await t.shot("focus-ring");
 		await t.page.keyboard.press("c");
-		await t.count(t.node("Checkout"), 0, "child after C");
+		await t.count(t.node("Checkout"), 0, "node after C");
 		await t.page.keyboard.press("Escape");
 		await t.gone(t.panel, "the panel after Esc");
 		await t.page.keyboard.press("n");
 		await t.page.keyboard.type("nlft?/");
 		await t.count(t.node("nlft?/"), 1, "node named with shortcut keys");
 		await t.page.keyboard.press("Tab");
-		await t.page.locator(".zoom").first().waitFor();
+		// Lines can be reached and opened too.
+		await t.page.keyboard.press("Escape");
+		await t.line("Payments API depends on Identity service").focus();
+		await t.shot("focused-line");
+		await t.page.keyboard.press("Enter");
+		await t.sees("Identity service is Done", t.panel);
+		await t.page.keyboard.press("t");
+		await t.dialog.waitFor();
+	},
+
+	async crowded(t) {
+		await t.importJson(bigWorkspace());
+		await t.button("Import anyway").click();
+		await t.sees("of 2,000", t.page.locator(".foot"));
+		await t.shot("start");
+		await t.open("Payments portfolio 1");
+		await t.shot("open");
+		await t.choose("Levels", "Service", "Down to here");
+		await t.shot("many");
+		await t.select("Payments portfolio 1");
+		await t.shot("selected");
+		await t.page.keyboard.press("o");
+		await t.shot("only");
+		await t.button("Back to the map").click();
+		await t.filter("Levels");
+		await t.button("Show all levels").click();
+		await t.page.keyboard.press("Escape");
+		await t.sees("2,000 nodes at once");
+		await t.sees("0 of 2,000", t.page.locator(".foot"));
+		await t.shot("asks");
+		await t.button("Show them anyway").click();
+		await t.page.locator(".card").first().waitFor({ timeout: 10000 });
+		await t.shot("everything");
+		for (const menu of ["Types", "Relationships"]) {
+			await t.filter(menu);
+			await t.shot(menu.toLowerCase());
+			await t.page.keyboard.press("Escape");
+		}
+		await t.model("Levels");
+		await t.shot("model-levels");
+		await t.dialog.getByRole("tab", { name: "Types" }).click();
+		await t.shot("model-types");
+		await t.dialog.getByRole("tab", { name: "Relationships" }).click();
+		await t.shot("model-relationships");
 	},
 
 	async "awkward-content"(t) {
@@ -653,31 +1083,54 @@ const FLOWS = {
 		await t.shot("report");
 		await t.button("Import anyway").click();
 		await t.page.locator(".card").first().waitFor();
-		await t.shot("closed");
-		await t.page.locator(".card .exp").first().click();
-		await t.settle();
-		for (let i = 0; i < 3; i++) {
-			const next = t.page.locator(".bar-head .exp[aria-expanded=false]");
-			if (await next.count()) await next.first().click();
-			await t.settle();
-		}
-		await t.button("Fit to screen").click();
-		await t.shot("open");
+		await t.shot("start");
+		const levels = await t.filter("Levels");
+		await t.shot("levels-menu");
+		await levels.getByText("Show all levels").click();
+		await t.page.keyboard.press("Escape");
+		await t.shot("all");
+		await t.filter("View");
+		await t.shot("views-menu");
+		await t.page.keyboard.press("Escape");
+		await t.filter("Relationships");
+		await t.shot("relationships-menu");
+		await t.page.keyboard.press("Escape");
 		await t.goTo("Overlong");
 		await t.shot("node-panel");
-		await t.panel.locator(".list-btn").first().click();
+		await t.panel
+			.locator("section", { hasText: "Relies on" })
+			.locator(".list-btn")
+			.first()
+			.click();
 		await t.shot("link-panel");
-		await t.page.locator(".node-types, .btn.ws").first().waitFor();
-		await t.page.locator(".info").first().click();
+		await t.goTo("X");
+		await t.panel
+			.locator("section", { hasText: "Relies on" })
+			.locator(".list-btn")
+			.first()
+			.click();
+		await t.sees("wait for each other", t.panel);
+		await t.shot("circle");
+		await t.goTo("Overlong");
+		await t.page.locator(".selected .info").click();
 		await t.shot("peek");
 		await t.page.locator(".peek").getByLabel("Close").click();
+		await t.page.keyboard.press("o");
+		await t.shot("show-only");
+		await t.button("Back to the map").click();
 		await t.menu();
 		await t.shot("menu");
 		await t.page.keyboard.press("Escape");
-		await t.button("Types", false).first().click();
-		await t.shot("types");
-		await t.page.keyboard.press("Escape");
-		await t.gone(t.page.locator("dialog"), "the type editor after Esc");
+		for (const tab of ["Levels", "Types", "Relationships"]) {
+			await t.model(tab);
+			if (tab === "Relationships")
+				await t.dialog
+					.getByRole("button", { name: "has to be" })
+					.click();
+			await t.shot(tab.toLowerCase());
+			await t.page.keyboard.press("Escape");
+			await t.gone(t.page.locator("dialog"), "the dialog after Esc");
+		}
 		await t.page.keyboard.press("Control+k");
 		await t.dialog.getByRole("combobox").fill("long");
 		await t.shot("search");

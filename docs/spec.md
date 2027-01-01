@@ -1,73 +1,106 @@
-# Dependency Tracker — v1 spec
+# Dependency Tracker — spec
 
-Status: approved 2026-12-21. A proposed successor is in [spec-v2.md](spec-v2.md).
+Version 2, approved 2027-01-01. Change it together with the code.
+
+Mock-ups: <https://claude.ai/artifact/VZa21mN19RL4iW6GtgGf6a> (private to the owner). Where they differ
+from this text, the text wins.
 
 ## Problem
 
-I need one visual place to model any system (software, a project, any field) as nested
-parts and dependencies, and see what is blocked and why — down to the exact leaf-level
-link — without drilling down by hand.
+I need one visual place to model any system (software, a project, any field) as parts and the relationships
+between them, and see what is blocked and why. I want to look at it at the level I'm thinking at, and still
+trust what I see.
 
-**User:** one person, daily, on desktop or tablet. A few hundred to ~2,000 nodes per workspace.
+**User:** one person, daily, on desktop or tablet. A few hundred to ~2,000 nodes per workspace, with dozens of
+types and levels.
 
-**Success:** opening a workspace shows at a glance what is blocked, how workable each part is,
-and one click on any link shows the exact chain of dependencies behind it.
+**Success:**
+
+- Two clicks take me from any view to "only apps and APIs" or "features and above".
+- Hiding nodes never hides that something is blocked.
+- Selecting a node shows what it is part of, made of and relies on, whoever makes it.
+- One click on any line shows the exact links behind it.
+- I can add a relationship of my own, with its own rules, without touching code.
 
 ## Concepts
 
-| Concept         | Meaning                                                                      |
-| --------------- | ---------------------------------------------------------------------------- |
-| Workspace       | An independent graph: its own nodes, links and node types.                   |
-| Node            | Has an optional name and description, and any number of types, in order.     |
-| Node type       | Name + list of property definitions. Untyped nodes are "base nodes".         |
-| `has` link      | Parent → child. A node has at most one parent.                               |
-| `requires` link | Dependent → dependency. Carries an optional "needs" note and optional rules. |
+| Concept      | Meaning                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------- |
+| Workspace    | An independent graph: its own nodes, links, levels, types and relationships.                |
+| Node         | A part of the system, with any number of types. Every relation to another node is a link.   |
+| Main type    | The first of a node's types. It names the node, and decides its level and the type filter.  |
+| Level        | A named step in an ordered list, top first. A type is on one level or on none.              |
+| Relationship | A kind of link: a name, the name read backwards, and what it does.                          |
+| Link         | `first —relationship→ second`, with an optional note.                                       |
+| Home         | The first node of a link whose relationship hides, such as `contains`. Any number per node. |
+| Inside       | Everything reached from a node through such links, at any depth.                            |
+| View         | A saved choice of levels, types and relationships.                                          |
 
-## v1 scope
+## Levels
 
-### Graph view (default view)
+- The user defines the list: name, order, and the types on each level. The number shown is the position, so
+  reordering renumbers and nothing else changes.
+- Several types can share a level, such as App and API. Levels belong to types, not to nodes or relationships.
+- Nodes whose main type has no level, and nodes without a type, are in **No level**. It is always last, and can be
+  shown or hidden like a level.
+- Deleting a level moves its types to No level.
+- A home is usually on a higher level than what it contains, but doesn't have to be. Skipping levels is fine. A
+  home on a _lower_ level is allowed, and the import check warns about it.
 
-- Pan and zoom (mouse, trackpad, touch pinch, keyboard).
-- Only top-level nodes (no parent) are shown at first.
-- Clicking a node's expand control expands it **in place**: it becomes a panel holding its children, and the layout reflows with a short animation (off under `prefers-reduced-motion`).
-  Collapsing hides the children again.
-- Children span the panel's full width at every depth and share its borders, with no margin. Those with
-  children of their own are header bars; the others are cells in two columns, listed first. A collapsed
-  top-level node stays a card.
-- Level shows in the shade of a header and of the fixed-width rail beside its contents (lighter is a
-  child, the same shade a sibling), and each nested header names its parent.
-- A cell that is linked to sits on the left and one that links onwards on the right (both: a full row),
-  so links don't cross its neighbours. Children that link to each other are cards, with room for the links.
-- Each node card shows: name, description, properties marked "always show", status, and
-  how many of its requirements are ready (see below). A badge shows the child count when collapsed.
-- A node without a type has no row above its name.
-- Long content never leaves its node: a name wraps to two lines and is then cut off with an ellipsis (one
-  line in a header), as are the type, status and values. The quick peek shows them in full.
-  A card's status moves to a row of its own when it doesn't fit beside the type.
-- **Quick peek:** hidden properties appear on hover (desktop) or via the node's info button (tablet).
+## Relationships
+
+### What a relationship does
+
+Three switches, each on or off. There are no other effects, so it is always possible to say why a node is
+blocked or hidden.
+
+| Switch                      | Effect                                                                 |
+| --------------------------- | ---------------------------------------------------------------------- |
+| **Can block**               | The second node can block the first. Takes rules.                      |
+| **Hides when closed**       | Closing the first hides the second. The first is a home of the second. |
+| **Counts towards progress** | The second's progress counts towards the first's.                      |
+
+With all three off, the link is only shown.
+
+### Built in
+
+| Name       | Backwards  | Does          |
+| ---------- | ---------- | ------------- |
+| contains   | part of    | Hides, counts |
+| depends on | needed by  | Can block     |
+| relates to | relates to | Only shown    |
+
+They can be renamed and given another line, and `depends on` can have rules. Their switches are fixed, and they
+can't be deleted.
+
+### The user's own
+
+- Name, backwards name, line colour and style, the three switches, and the rules.
+- **Same both ways:** for relationships such as "shares code with". There is one name and no arrowhead, and the
+  switches are off, because neither node is first.
+- **Allowed types:** optionally, which types it goes from and to. A node fits if any of its types does. Existing
+  links that no longer fit are kept and flagged, like values that no longer fit a property.
+- **Never in a circle:** optional for a relationship that can block. Links that would close a circle of this
+  relationship can't be made.
+- Deleting a relationship deletes its links. The confirmation says how many, and it can be undone.
 
 ### Links
 
-- `requires` links show their "needs" note as a label. It sits near the middle of the link, where it covers no
-  closed node and no other label if there is such a spot.
-- **Rolled-up links:** when a node is collapsed, `requires` links from or to its hidden
-  descendants are drawn from the nearest visible ancestor as one dashed link with a count (×N).
-- Selecting a link (explicit or rolled-up) opens the **path panel**, which lists every
-  concrete underlying link as a path, e.g. `App 1 › Feature 1 › Story 1 → Service 1`, and
-  highlights them on the canvas. **Reveal** expands only the ancestors needed to show them.
-- Links pass behind closed nodes and over open ones. Hovering or selecting a node brings the links of it
-  and anything inside it to the front and fades the rest; a node without links fades nothing.
-- **Rough links:** a `requires` link whose source or target has children is marked "rough, refine me".
-  **Refine** moves that end down to a descendant. **Keep as is** clears the marker.
+- A node can't be linked to itself. The same two nodes can have several links, but only one per relationship and
+  direction; for one that is the same both ways, one in all.
+- Links that hide can't form a circle, counting all such relationships together. The same goes for links that
+  count. Turning a switch on is refused if it would make a circle, and the message lists the links in it.
+- **Rough links:** a link that can block, with something inside either of its nodes, is marked "rough, refine me".
+  **Refine** moves that end down to a node inside. **Keep as is** clears the marker.
 
-### Node types and properties
+## Node types and properties
 
 - Property kinds: text, long text, number, boolean, enum (single), multi-enum, date, URL,
   JSON schema.
 - Per property: name, kind, required, "always show", kind-specific settings (enum options,
   number min/max, etc.).
 - A node can have several types and then has the properties of all of them. The order matters, most
-  specific first: the first type names the node (`Service +1`), and the first with a status property gives
+  specific first: the first type, its **main type**, names the node (`Service +1`) and gives it its level, and the first with a status property gives
   it its status. Another type's status is then an ordinary property, and the form says so.
 - Properties of the same name in two types stay separate. Forms group them by type; elsewhere they are
   shown as `Tracked: Owner`.
@@ -81,27 +114,7 @@ and one click on any link shows the exact chain of dependencies behind it.
 - Changing a type after nodes use it: values that no longer fit are kept and flagged as invalid
   on the node until fixed. Removing a property removes its values (with undo).
 
-### Node rules
-
-This section is the complete set of rules for nodes and the `requires` links between them, as the app
-works now. Change it together with the code (`src/model/status.ts`, `rules.ts`, `schema.ts`, `edit.ts`).
-
-#### Structure
-
-- A node has at most one parent. It can't be moved into itself or anything inside it. A node without a
-  parent is top-level.
-- A node can't require itself, and a second link from the same dependent to the
-  same dependency can't be created. Refining a link doesn't check for that second link.
-- Deleting a node deletes everything inside it and every link from or to any of those nodes.
-- A node has any number of types, in order, and the properties of all of them. Without a type it is a base
-  node. Adding a type keeps all values and puts it before the default types; a default type goes last.
-- Removing a type from a node, or deleting the type, clears only the values of that type's properties.
-- A node the user creates starts with the default types, those marked "Add to new nodes". Imported nodes
-  don't get them.
-- A value that doesn't fit its property (wrong kind, out of range, not an option, or missing though
-  required) puts a warning tag on the node. It has no effect on progress or blocking.
-
-#### Status
+### Status
 
 - A type may mark one dropdown (single enum) property as its **status property**.
 - Each option of it counts as **done**, **partly done** or **not done**. An option may have no meaning
@@ -115,97 +128,36 @@ works now. Change it together with the code (`src/model/status.ts`, `rules.ts`, 
 - A node **has a status** when that property's selected option has a meaning. A node whose types have no
   status property, an empty status and an option without a meaning all count as no status.
 
-#### Progress
+## Blocking
 
-Every node has one progress, worked out from the bottom of the tree up. The first row that fits decides:
+### The state of a link
 
-| Node                                                   | Progress    |
-| ------------------------------------------------------ | ----------- |
-| Status is not done                                     | not done    |
-| Status is partly done                                  | partly done |
-| Status is done, and a child is partly done or not done | partly done |
-| Status is done otherwise                               | done        |
-| No status, and a child is not done                     | not done    |
-| No status, and a child is partly done                  | partly done |
-| No status, and a child is unknown                      | unknown     |
-| No status, and every child is done                     | done        |
-| No status and no children                              | unknown     |
+The first of these that applies decides the state of a link that can block:
 
-- So a node's own status wins over its children, except that it can't be done before they are. Unknown
-  children don't hold it back.
-- A node marked done with unfinished children shows its status as a warning with their number
-  ("Done · 2 open"). The form greys out done options while children are unfinished.
-- Finishing all children doesn't finish a parent that has a status of its own.
-- What a node requires never changes its progress: a node with a blocked requirement can still be marked
-  done.
+1. It is part of a circle of links that can block, of any relationships → **blocked**, whatever its rules say.
+2. The link has its own rules → the first that matches, or else its own fallback, or else the second node's
+   progress. The relationship's rules are then not used.
+3. The relationship has rules → the first that matches, or else its fallback.
+4. The second node's progress: done → **ready**, partly done or not done → **blocked**, unknown → **unknown**.
 
-#### Links: met, warning, blocked or unknown
+- A **warning** comes only from a rule or a fallback. It doesn't block, but it isn't ready either.
+- An **unknown** link is neutral: it doesn't block and isn't counted.
+- Only the second node's progress counts, not whether that node is itself blocked.
+- The link's panel says what decided: the circle, its own rule, the relationship's rule or the progress.
 
-The first of these that applies decides the state of a `requires` link:
+### Rules
 
-1. The link is part of a cycle of `requires` links → **blocked**, whatever its rules say.
-2. The link has rules and one matches → the outcome of the first that does.
-3. The link has rules, none matches, and it has a fallback → the fallback.
-4. The dependency's progress:
+A relationship that can block, and each of its links, can have an ordered list of rules,
+`if <condition> then ready | warning | blocked`, and an optional fallback for when none matches. Example,
+"deploys after": Prod is Deployed → ready; Staging is Deployed → warning; otherwise → blocked.
 
-| Dependency  | Link    |
-| ----------- | ------- |
-| done        | met     |
-| partly done | blocked |
-| not done    | blocked |
-| unknown     | unknown |
-
-- A **warning** comes only from a rule or a fallback. It doesn't block, but it isn't met either.
-- An **unknown** link is neutral: it doesn't block, isn't counted and has no status icon.
-- Only the dependency's progress counts, not whether the dependency is itself blocked.
-- A rolled-up link shows the worst state of the links in it: blocked, then warning, unknown, met.
-
-#### Blocked
-
-- A node is **blocked** when at least one of its own `requires` links is blocked.
-- Blocking doesn't spread through the tree: a blocked child doesn't make its parent blocked, nor a
-  blocked parent its children. The parent shows **"2 blocked inside"** instead: the number of blocked
-  nodes at any depth in it, left out when there are none.
-- A done node with a blocked link still shows as blocked and is still counted.
-- The summary on the canvas counts all blocked nodes and all links with a warning, hidden ones included.
-
-#### Readiness ("1 of 3 ready")
-
-- The number of the node's own links that are met, out of those that aren't unknown. A link with a warning
-  counts as not ready.
-- Shown only when the node isn't done and at least one node it requires has a status of its own.
-
-#### Completion (the "Done" bar)
-
-- A node with measured children: the mean of their completion, each weighted equally. Children with nothing
-  to measure are left out. The node's own status isn't used.
-- Any other node with a status: done 100%, partly done 50%, not done 0%.
-- Otherwise there is nothing to measure, and no bar.
-- Completion never decides blocking; progress does. A parent whose children are all done shows 100% but
-  still blocks its dependents until its own status is done.
-
-#### Workability
-
-How much of the remaining work nothing blocks right now. The first that applies decides:
-
-1. The node is done → no workability, as there is no work left.
-2. The node is blocked → 0%.
-3. It has children that aren't done → the mean of their workability, each weighted equally.
-4. Otherwise → 100%.
-
-- So once everything it requires is done, a node without unfinished children is 100% workable. Warnings and
-  unknown links don't lower workability.
-- A blocked parent is 0% whatever is inside it, but its children keep their own workability.
-- Shown in the side panel only; the graph shows readiness instead.
-
-#### Link rules (condition builder)
-
-- A link has an ordered list of rules, `if <condition> then met | warning | blocked`, and an optional
-  fallback for when none matches. The fallback has no effect on a link without rules.
 - A condition is a group in which all (AND) or any (OR) of the items must hold. Items are clauses and
   nested groups.
-- Clause: `target.<property> <operator> <value>`. The target is the dependency. The value is fixed or a
-  property of the dependent node; on both sides, the properties of all the node's types can be used (e.g. `target.version ≥ dependent.minVersion`).
+- Clause: `target.<property> <operator> <value>`. The target is the second node. The value is fixed or a
+  property of the first node (e.g. `target.version ≥ dependent.minVersion`). On a link, the properties of all
+  the nodes' types can be used; on a relationship, those of every type it may connect, grouped by type. A
+  property that the node doesn't have counts as empty.
+- One clause works for any type: the second node's **progress** is done, partly done, not done or unknown.
 - Operators by property kind; "is empty" and "is set" work on every kind:
 
 | Kind         | Other operators                                 |
@@ -225,7 +177,194 @@ How much of the remaining work nothing blocks right now. The first that applies 
 - A rule with an unfinished part (an empty group, no property, no value, or a property that no longer
   exists) never matches.
 
-### Workspaces
+### Blocked nodes
+
+- A node is **blocked** when at least one of its own links that can block is blocked.
+- Blocking doesn't spread through homes: something blocked doesn't make its home blocked, nor the other way
+  round. A card says "2 blocked inside" for the blocked nodes in it that are out of sight.
+- A done node with a blocked link still shows as blocked and is still counted.
+
+### Readiness ("1 of 3 ready")
+
+- The number of the node's own links that are ready, out of those that aren't unknown. A link with a warning
+  counts as not ready.
+- Shown only when the node isn't done and at least one node it depends on has a status of its own.
+
+### Progress
+
+“Children” here are the nodes linked by a relationship that counts, such as `contains`. Every node has one
+progress, worked out from the bottom up. The first row that fits decides:
+
+| Node                                                   | Progress    |
+| ------------------------------------------------------ | ----------- |
+| Status is not done                                     | not done    |
+| Status is partly done                                  | partly done |
+| Status is done, and a child is partly done or not done | partly done |
+| Status is done otherwise                               | done        |
+| No status, and a child is not done                     | not done    |
+| No status, and a child is partly done                  | partly done |
+| No status, and a child is unknown                      | unknown     |
+| No status, and every child is done                     | done        |
+| No status and no children                              | unknown     |
+
+- So a node's own status wins over its children, except that it can't be done before they are. Unknown
+  children don't hold it back.
+- A node marked done with unfinished children shows its status as a warning with their number
+  ("Done · 2 open"). The form greys out done options while children are unfinished.
+- Finishing all children doesn't finish a node that has a status of its own.
+- What a node depends on never changes its progress: a blocked node can still be marked done.
+
+### Completion
+
+- The mean of the distinct _bottom nodes_: those below the node with a measured status and no measured children
+  of their own. Done is 100%, partly done 50%, not done 0%. Each counts once, however many ways it is reached.
+- A node without any uses its own status. Without that there is nothing to measure, and nothing is shown.
+- Completion never decides blocking; progress does.
+
+### Workability
+
+How much of the remaining work nothing blocks right now. Shown in the side panel only.
+
+- A done node has none, as there is no work left. A blocked node is 0%.
+- Otherwise it is the share of distinct unfinished bottom nodes that can be worked on now. One counts as blocked
+  if it is blocked itself, or if every way down to it passes a blocked node. Without any, it is 100%.
+
+## Several homes
+
+- A node is one node, drawn once, with a line from each home. Its card says "2 homes".
+- **Hiding:** it is hidden by closing only when all its homes are closed or hidden that way themselves.
+- **Deleting:** deleting a node also deletes what is inside it, except nodes that still have a home left. The
+  confirmation lists what goes and what stays.
+- **Removing a home** only removes the link. A node without homes is fine.
+- **Blocked inside** and other counts count each node once, however many ways it is reached.
+- **Many homes:** with more than three homes, the lines to them are drawn only when the node or one of those homes
+  is selected or hovered.
+
+## The map
+
+Pan and zoom by mouse, trackpad, touch and keyboard.
+
+### Layout
+
+- Each shown level with nodes is a row, top level first, with its name and "5 of 7" on the left.
+- Nodes never contain other nodes. Lines show every relationship.
+- A node sits near its homes. Nodes that contain others on the same level get a row of their own inside that
+  level's row. A level with many nodes wraps into several lines of cards, and the number of columns is the one
+  that shows the map largest.
+- Neighbouring hidden levels share one strip, such as "10 levels: Service to Field · 21 hidden · 2 blocked".
+  Choosing it shows the first of them.
+- Nodes can't be placed by hand.
+- Selecting a node moves nothing. What is opened or edited stays in its place, unless the whole map was fitted to
+  the screen and its cards change: then it is fitted again.
+
+### Cards
+
+- A card shows the main type, name, status, completion, blocked and ready, and the properties marked
+  "always show".
+- Long content never leaves its card: a name wraps to two lines and is then cut off with an ellipsis, as are
+  the type, status and values. The quick peek shows them in full, on hover (mouse) or with the info button.
+- Zoomed out, a card is only its name, larger, and tinted when something in it is blocked. Its `+` or `−`
+  appears when it is pointed at or selected.
+
+### Lines
+
+- **One line per pair.** All links between two shown nodes, except `contains`, share one line: ×N, an arrow at
+  each end that is linked to, and the colour of the worst state. The side panel lists them.
+- **Shared trunks.** The lines from a node to what it contains start as one, as in a family tree. Links between
+  nodes side by side run around each other, the shortest nearest to the cards, with their count on the line.
+- **Room.** Lines side by side are 20 px apart, and levels are clearly apart. Only when more than six lines run
+  side by side do they move closer, to 8 px at the least.
+- Lines run between cards, never behind one.
+- With more than 30 dependency lines, _Automatic_ draws only the lines to homes. Cards still say what is
+  blocked, and selecting a node draws its own lines.
+- A link between two nodes inside the same shown node draws no line, also when one of them has other homes.
+
+### What is shown
+
+A node is shown when all of these hold:
+
+1. Its main type isn't hidden.
+2. It has no home, or at least one home that isn't closed and isn't itself hidden by closed homes.
+3. Its level is shown, or one of its homes was opened by hand.
+
+Every card with something hidden inside has a `+3` button that opens that one node, whatever the levels say. An open
+one has `−`. Choosing levels or a view clears what was opened and closed by hand.
+
+### Nothing disappears silently
+
+- **Lines move up.** When an end of a link is hidden, the line goes to its nearest shown home, or to each of them if
+  there are several. Such lines are dashed. **Show both ends** in the side panel shows only the nodes needed.
+- **No shown home:** the other end says "1 link to hidden".
+- **A hidden node between** two shown ones gives a dashed `contains` line, and the lower card says "in Checkout".
+- A card says "1 blocked inside" when the blocked node is out of sight.
+- The bar below always shows "14 of 20 nodes shown" and "2 blocked, 1 out of sight".
+- Hiding a relationship hides only its lines. It still blocks, counts and hides.
+
+### Filters
+
+Five menus that stay the same size however many entries there are. Each shows its state, and the three long
+ones have a search field.
+
+| Menu          | Shows                           | Entries                                                      |
+| ------------- | ------------------------------- | ------------------------------------------------------------ |
+| View          | The view's name, or "Not saved" | Saved views, "Save this view"                                |
+| Levels        | "Feature and above", "2 of 14"  | A checkbox per level with its node count, and "Down to here" |
+| Types         | "All 38", "12 of 38"            | A checkbox per type, grouped by level, and "Only"            |
+| Relationships | "All 14", "3 of 14"             | A checkbox per relationship, and "Only"                      |
+| Lines         | "Automatic"                     | Automatic, all, blocked, or of the selected node             |
+
+- Levels are the main control; types are for exceptions. "Clear filters" resets types and relationships.
+- A view remembers the three choices, not what was opened by hand. "Feature and above" is stored as such, so a level
+  added above Feature later is included. Types and relationships are stored by what is hidden, so new ones show.
+- Views are part of the workspace and its export. They can be renamed, updated and deleted.
+- The current choices are remembered per workspace on this device. A workspace opened for the first time shows
+  its top level and No level. If that is a single node, the node is opened too.
+- _Top level_ (`C`) goes back to that, and can be undone.
+- If a choice would show more than 300 nodes, the app says how many, and asks before drawing them.
+
+### Show only
+
+- The user picks one or more nodes, by search, double-click, `O` or the side panel, and the map shows only those
+  and what they are linked to: their homes, what they contain, and the other ends of their links.
+- Levels aren't used meanwhile; type and relationship filters are.
+- Nodes can be added and removed. _Previous_ goes back to the choice before, and _Back to the map_ or `Esc` to the
+  map as it was.
+- Links from things inside a picked node count as its links. Their other ends are shown on the picked node's own
+  level, so a product is linked to products, not to hundreds of tasks.
+
+### Selecting
+
+Selecting a node moves nothing. It fades what isn't related to it and opens the side panel with these groups, each left out when
+empty:
+
+| Group     | Contains                                                                 |
+| --------- | ------------------------------------------------------------------------ |
+| Part of   | Its homes                                                                |
+| Made of   | What it contains, with status, and other homes: "also in Mobile app"     |
+| Relies on | Links that can block, from it or anything inside it, to nodes outside it |
+| Needed by | The same, the other way round                                            |
+| Other     | Links that are only shown, under the relationship's name                 |
+
+Choosing an entry, a search result or **Reveal** shows the nodes by opening one way down to each, through homes that
+are already shown where possible. If a type filter hides one, that type is turned on again.
+
+## Editing
+
+- **Link:** choose the first node, the second and the relationship. The last one used is suggested, and those that
+  can't be used for these two are listed with the reason. Dragging from the dot on a card does the same.
+- **Node form:** "Part of" lists the homes, to add or remove.
+- **Add inside** makes a node with a `contains` link from the selected one.
+- **Model** has the tabs Levels, Types and Relationships. Long lists are searchable, and levels can be
+  reordered by dragging and by keyboard.
+- Arrow keys: left and right within a row, up and down along homes and contents. Lines can be reached with `Tab`.
+- Undo/redo for every change (`Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z`).
+
+## Search
+
+- `/` or `Ctrl/⌘+K` opens a search palette matching names, descriptions and property values.
+- Choosing a result opens one way down to it, selects it and zooms to it. `Shift+Enter` shows only that node.
+
+## Workspaces
 
 - Create, rename, duplicate, delete, switch.
 - Export one workspace to a JSON file; import a JSON file as a new workspace.
@@ -236,25 +375,15 @@ How much of the remaining work nothing blocks right now. The first that applies 
 - **Copy instructions for AI** copies [a guide](agent-guide.md) that lets any AI agent write a workspace
   file. The same check runs from the command line.
 
-### Search
-
-- `/` or `Ctrl/⌘+K` opens a search palette matching names, descriptions and property values.
-- Choosing a result expands its ancestors, selects it and zooms to it.
-
-### Editing
-
-- Create nodes and links from the canvas (toolbar, keyboard, drag from a node's handle).
-- Edit in a side panel. Delete with confirmation when children would be affected.
-- Undo/redo for every change (`Ctrl/⌘+Z`, `Ctrl/⌘+Shift+Z`).
-
-### OpenAPI import
+## OpenAPI import
 
 - OpenAPI 3.x, JSON or YAML, from a file or pasted text.
-- Creates an API node with one child node per operation (method + path), holding summary,
+- Creates an API node that contains one node per operation (method + path), holding summary,
   request schema and response schemas (JSON schema properties). Internal `$ref`s are resolved.
-- Re-importing into an existing API node merges operations by method + path.
+- Re-importing into an existing API node merges operations by method + path, looking at the
+  endpoints that it contains.
 
-### Endpoint view
+## Endpoint view
 
 - A node with a parameters, request or response schema opens on a readable Spec tab in the side
   panel; its Edit tab has the usual form. A full view shows request and response side by side.
@@ -265,33 +394,101 @@ How much of the remaining work nothing blocks right now. The first that applies 
 - Two levels of nesting are open. Deeper objects are folded, unless they have at most three simple
   fields. "Expand all" opens the rest. An object that contains itself stops at the repeat.
 
-### UI
+## UI
 
 - First-class desktop and tablet layouts. Side panels and toolbar can be hidden.
 - WCAG 2.2 AA: keyboard operable, visible focus, 4.5:1 text contrast, 24×24 px minimum targets.
 
-## Non-goals (v1)
+## Data
+
+```ts
+interface Workspace {
+	id: string;
+	name: string;
+	levels: { id: string; name: string }[]; // top first
+	types: Record<string, NodeType>; // + levelId?: string
+	relationships: Record<string, Relationship>;
+	nodes: Record<string, GraphNode>; // without parentId
+	links: Record<string, Link>;
+	views: View[];
+}
+
+interface Relationship {
+	id: string; // built in: "contains", "depends-on", "relates-to"
+	name: string;
+	backwards: string;
+	bothWays?: boolean;
+	blocks: boolean;
+	hides: boolean;
+	counts: boolean;
+	noCircles?: boolean;
+	fromTypeIds?: string[]; // unset: any type
+	toTypeIds?: string[];
+	rules?: Rule[];
+	fallback?: RuleOutcome;
+	line: { color: string; style: "solid" | "dotted" }; // dashed is for lines that moved up
+}
+
+interface Link {
+	id: string;
+	relationshipId: string;
+	from: string; // the first node
+	to: string;
+	note: string;
+	roughAccepted?: boolean;
+	rules?: Rule[];
+	fallback?: RuleOutcome;
+}
+
+interface View {
+	id: string;
+	name: string;
+	levels: { downTo: string } | { only: string[] }; // level ids, or "none" for No level
+	hiddenTypeIds: string[];
+	hiddenRelationshipIds: string[];
+}
+```
+
+With `downTo`, No level is shown too. Files have version 3.
+
+### Upgrading from version 2
+
+Versions 1 and 2 had a parent on each node, and one kind of link. Files of both can still be imported.
+
+- `parentId` becomes a `contains` link from the parent. `requires` links become `depends on`, with their notes,
+  rules and fallbacks.
+- Version 2 could end up with two `requires` links between the same nodes, by refining one. Both are kept and flagged.
+- **Levels are suggested:** each type goes to the depth where most of its nodes are, the higher one in a tie. A level
+  is named after the type with the most nodes on it. Nodes without a type are in No level. After the upgrade the
+  app opens the Levels tab once, so the user can correct this.
+- The old workspace is kept on the device, and can be exported from the workspace menu, until the user deletes it.
+- Blocking gives the same result for every node and link as before. So does progress. Completion and workability can differ, as [the means are different](#completion).
+
+## Non-goals
 
 - Multiple users, sync, accounts, any backend.
 - Integrations (Jira, CI, …) and help with stale statuses.
 - Mobile layout.
-- Multiple parents per node.
-- Link kinds other than `has` and `requires` (data model leaves room for them).
-- Saved rule presets.
+- Effects of relationships other than the three, or rules that change nodes.
+- A level set on a single node.
+- Weights: bottom nodes all count the same.
+- Placing nodes by hand, and links between workspaces.
+- Nodes drawn inside nodes, as in version 1 of the app.
 - Version history beyond undo.
 - Swagger 2.0 and external `$ref`s.
 
 ## Key decisions
 
-| Decision        | Choice                                              | Why                                                               |
-| --------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
-| Architecture    | Client only, static site                            | Single user, local data                                           |
-| Storage         | IndexedDB (records per workspace) + JSON export     | Structured data, thousands of records                             |
-| Settings        | `localStorage`, keys prefixed `dependency-tracker:` | Small UI state                                                    |
-| Status engine   | Recomputed in memory on every change                | Trivial at 2,000 nodes                                            |
-| Graph rendering | React Flow (xyflow) via `preact/compat`             | Nested nodes for expand-in-place, pan/zoom/touch, component nodes |
-| Layout          | ELK.js in a Web Worker, lazy-loaded                 | Proper compound (nested) layout; keeps first load small           |
-| OpenAPI         | `yaml` (lazy-loaded) + own internal `$ref` resolver | Avoid heavy parsers                                               |
+| Decision        | Choice                                              | Why                                                                                          |
+| --------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Architecture    | Client only, static site                            | Single user, local data                                                                      |
+| Storage         | IndexedDB (records per workspace) + JSON export     | Structured data, thousands of records                                                        |
+| Settings        | `localStorage`, keys prefixed `dependency-tracker:` | Small UI state                                                                               |
+| Status engine   | Recomputed in memory on every change                | Trivial at 2,000 nodes                                                                       |
+| Graph rendering | React Flow (xyflow) via `preact/compat`             | Pan/zoom/touch, component nodes                                                              |
+| Layout          | Our own, in `src/map/`                              | Rows, shared trunks and nothing moving on selection; under 100 ms for 200 shown out of 2,000 |
+| Lines           | Automatic, all only when asked for                  | At 45 nodes, 71 dependency lines already can't be told apart                                 |
+| OpenAPI         | `yaml` (lazy-loaded) + own internal `$ref` resolver | Avoid heavy parsers                                                                          |
 
 ## Stack
 
@@ -299,20 +496,3 @@ How much of the remaining work nothing blocks right now. The first that applies 
 - Preact; `preact/compat` aliased as `react`/`react-dom` only for React Flow.
 - Vanilla CSS with custom properties.
 - GitHub Pages hosting; GitHub Actions for format, lint, typecheck, test, deploy.
-
-## Milestones
-
-1. **Scaffold** — project, CI, empty app on Pages. _Done:_ URL loads, CI green.
-2. **Graph core** — sketch data hard-coded; expand/collapse, layout, pan/zoom, rolled-up links,
-   path panel, Reveal. _Done:_ clicking App 1 → Service 1 shows the Story 1 path; Reveal opens
-   exactly Feature 1.
-3. **Editing and persistence** — CRUD nodes/links, undo/redo, IndexedDB, workspaces, JSON
-   export/import. _Done:_ a workspace survives reload and an export/import round trip.
-4. **Node types** — type editor, all property kinds, validated forms, always-show, quick peek.
-   _Done:_ create a "Service" type and nodes of it with validation.
-5. **Status and rules** — status mapping, blocking, workability, condition builder, rough markers,
-   "needs" labels. _Done:_ sketch shows 50% / 100% / 75%; staging/prod rule shows a warning.
-6. **Search and polish** — palette, hideable panels, shortcuts, tablet touch, a11y pass.
-   _Done:_ `/` finds a hidden node; whole app usable by keyboard.
-7. **OpenAPI import** — _Done:_ the Petstore sample produces an API node with operation children
-   and schemas.

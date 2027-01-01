@@ -1,5 +1,5 @@
 import type { Workspace } from "../model/types";
-import { upgradeWorkspace } from "../model/upgrade";
+import { isOld, type OldWorkspace, upgradeWorkspace } from "../model/upgrade";
 
 const DB_NAME = "dependency-tracker";
 const DB_VERSION = 1;
@@ -59,14 +59,46 @@ export async function listWorkspaces(): Promise<WorkspaceMeta[]> {
 	return all.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function loadWorkspace(
-	id: string,
-): Promise<Workspace | undefined> {
+/** Where the copy of a workspace from before levels and relationships is kept. */
+const oldKey = (id: string) => `old:${id}`;
+
+export interface Loaded {
+	ws: Workspace;
+	/** It was from before levels and relationships, and has just been brought up to date. */
+	upgraded: boolean;
+}
+
+export async function loadWorkspace(id: string): Promise<Loaded | undefined> {
 	const d = await db();
-	const saved = await request<
-		Parameters<typeof upgradeWorkspace>[0] | undefined
-	>(d.transaction("workspaces").objectStore("workspaces").get(id));
-	return saved && upgradeWorkspace(saved);
+	const saved = await request<Workspace | OldWorkspace | undefined>(
+		d.transaction("workspaces").objectStore("workspaces").get(id),
+	);
+	if (!saved) return undefined;
+	if (!isOld(saved)) return { ws: saved, upgraded: false };
+	const ws = upgradeWorkspace(saved);
+	// The old one is set aside in the same step that replaces it.
+	const tx = d.transaction("workspaces", "readwrite");
+	const store = tx.objectStore("workspaces");
+	store.put({ ...saved, id: oldKey(id) });
+	store.put(ws);
+	await done(tx);
+	return { ws, upgraded: true };
+}
+
+/** The workspace as it was before it was brought up to date, if it is still kept. */
+export async function loadOld(id: string): Promise<OldWorkspace | undefined> {
+	const d = await db();
+	const saved = await request<OldWorkspace | undefined>(
+		d.transaction("workspaces").objectStore("workspaces").get(oldKey(id)),
+	);
+	return saved && { ...saved, id };
+}
+
+export async function deleteOld(id: string): Promise<void> {
+	const d = await db();
+	const tx = d.transaction("workspaces", "readwrite");
+	tx.objectStore("workspaces").delete(oldKey(id));
+	await done(tx);
 }
 
 export function metaOf(ws: Workspace): WorkspaceMeta {
@@ -90,6 +122,7 @@ export async function deleteWorkspace(id: string): Promise<void> {
 	const d = await db();
 	const tx = d.transaction(["workspaces", "meta"], "readwrite");
 	tx.objectStore("workspaces").delete(id);
+	tx.objectStore("workspaces").delete(oldKey(id));
 	tx.objectStore("meta").delete(id);
 	await done(tx);
 }

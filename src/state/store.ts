@@ -6,25 +6,41 @@ import {
 	deleteNode,
 	duplicateWorkspace,
 	emptyWorkspace,
-	subtree,
+	type LinkProblem,
+	linkProblem,
+	newId,
 } from "../model/edit";
 import agentGuide from "../../docs/agent-guide.md" with { type: "text" };
 import { checkWorkspaceFile, type FileCheck } from "../model/check";
 import { serializeWorkspace } from "../model/file";
+import { goesWith, type GraphIndex, indexGraph } from "../model/graph";
 import {
-	ancestors,
-	childrenOf,
-	indexGraph,
-	revealLinks,
-	type GraphIndex,
-} from "../model/graph";
+	circleText,
+	DEPENDS_ON,
+	RELATES_TO,
+	typeProblem,
+	wording,
+} from "../model/relationships";
+import {
+	type Choice,
+	cleanChoice,
+	close,
+	open as openContents,
+	reveal as revealIn,
+	show,
+	type Shown,
+	startChoice,
+} from "../map/shown";
 import { sampleWorkspace } from "../model/sample";
 import { defaultTypeIds } from "../model/schema";
 import { evaluate, type Evaluation } from "../model/status";
-import type { Workspace } from "../model/types";
+import type { Link, Workspace } from "../model/types";
+import type { OldWorkspace } from "../model/upgrade";
 import {
+	deleteOld,
 	deleteWorkspace as dbDelete,
 	listWorkspaces,
+	loadOld,
 	loadWorkspace,
 	metaOf,
 	readSetting,
@@ -42,13 +58,24 @@ export type Dialog =
 	| { kind: "renameWorkspace" }
 	| { kind: "newWorkspace" }
 	| { kind: "message"; title: string; text: string }
-	| { kind: "types"; typeId?: string }
+	| {
+			kind: "model";
+			tab: ModelTab;
+			/** The level, type or relationship to start with. */
+			id?: string;
+			/** Shown once, after a workspace was brought up to date. */
+			upgraded?: boolean;
+	  }
+	| { kind: "deleteOld" }
+	| { kind: "view"; id?: string }
 	| { kind: "search" }
 	| { kind: "importReport"; fileName: string; check: FileCheck }
 	| { kind: "openapi"; targetId?: string }
 	| { kind: "endpoint"; id: string }
 	| { kind: "shortcuts" }
 	| null;
+
+export type ModelTab = "levels" | "types" | "relationships";
 
 /** The quick peek: a node's full property list next to its card. */
 export interface Peek {
@@ -61,8 +88,7 @@ export interface Peek {
 
 export interface Toast {
 	message: string;
-	/** true: Undo undoes the last edit; a function: Undo runs it instead. */
-	undo: boolean | (() => void);
+	action?: { label: string; run: () => void };
 	seq: number;
 }
 
@@ -74,17 +100,21 @@ export interface AppState {
 	storageOk: boolean;
 	past: Workspace[];
 	future: Workspace[];
-	/** Ids of nodes expanded in place. */
-	expanded: ReadonlySet<string>;
+	/** There is a copy from before levels and relationships. */
+	hasOld: boolean;
+	/** What the map shows. */
+	choice: Choice;
+	/** What it showed before "Show only", and between one of those and the next. */
+	trail: Choice[];
 	selection: Selection;
 	panelOpen: boolean;
 	/** The top bar and canvas controls, hidden for more room. */
 	chromeHidden: boolean;
-	/** Ask the canvas to zoom to these nodes once they are laid out. */
-	focus: { ids: string[]; seq: number } | null;
+	/** Ask the canvas to zoom to these nodes, or to all of them, once they are laid out. */
+	focus: { ids?: string[]; seq: number } | null;
 	/** Keep this node where it is on screen through the next layout. */
 	anchor: string | null;
-	/** Link mode: the next node clicked becomes the dependency of `from`. */
+	/** Link mode: the next node clicked is linked to `from`. */
 	linking: { from?: string } | null;
 	toast: Toast | null;
 	dialog: Dialog;
@@ -93,16 +123,29 @@ export interface AppState {
 	/** The endpoint whose panel shows its form instead of its spec. */
 	editingSpec: string | null;
 	peek: Peek | null;
+	/** As many nodes as the user agreed to draw at once. */
+	agreed: number;
 }
+
+const ASK_ABOVE = 300;
+
+/** So many nodes that the map asks before it draws them. A few more than agreed to are fine. */
+export function asksFirst(nodes: number, agreed: number): boolean {
+	return nodes > Math.max(ASK_ABOVE, agreed * 1.1);
+}
+
+const noWorkspace = emptyWorkspace("My workspace");
 
 let state: AppState = {
 	ready: false,
-	ws: emptyWorkspace("My workspace"),
+	ws: noWorkspace,
 	workspaces: [],
 	storageOk: true,
 	past: [],
 	future: [],
-	expanded: new Set(),
+	hasOld: false,
+	choice: startChoice(noWorkspace, indexGraph(noWorkspace)),
+	trail: [],
 	selection: null,
 	panelOpen: false,
 	chromeHidden: readSetting<boolean>("chromeHidden", false),
@@ -114,6 +157,7 @@ let state: AppState = {
 	editFocus: null,
 	editingSpec: null,
 	peek: null,
+	agreed: 0,
 };
 const listeners = new Set<() => void>();
 
@@ -126,8 +170,11 @@ export function setState(
 ): void {
 	const patch = typeof update === "function" ? update(state) : update;
 	state = { ...state, ...patch };
-	if (patch.expanded)
-		writeSetting(`expanded:${state.ws.id}`, [...patch.expanded]);
+	if (patch.choice || patch.trail)
+		writeSetting(`map:${state.ws.id}`, {
+			choice: state.choice,
+			trail: state.trail,
+		});
 	for (const listener of listeners) listener();
 }
 
@@ -171,6 +218,36 @@ export function derive(ws: Workspace): Derived {
 export function useDerived(): Derived & { ws: Workspace } {
 	const ws = useStore((s) => s.ws);
 	return { ws, ...derive(ws) };
+}
+
+const shownCache = new WeakMap<
+	Workspace,
+	{ from: Choice; choice: Choice; shown: Shown }
+>();
+
+/** What the map shows: the choice without what no longer exists, and its result. */
+export function mapOf(
+	ws: Workspace,
+	from: Choice,
+): { choice: Choice; shown: Shown } {
+	let found = shownCache.get(ws);
+	if (found?.from !== from) {
+		const { idx, ev } = derive(ws);
+		const choice = cleanChoice(ws, from);
+		found = { from, choice, shown: show(ws, idx, ev, choice) };
+		shownCache.set(ws, found);
+	}
+	return found;
+}
+
+export function useMap(): Derived & {
+	ws: Workspace;
+	choice: Choice;
+	shown: Shown;
+} {
+	const d = useDerived();
+	const choice = useStore((s) => s.choice);
+	return { ...d, ...mapOf(d.ws, choice) };
 }
 
 /* ---------- saving ---------- */
@@ -264,33 +341,38 @@ export function redo(): void {
 
 let toastSeq = 0;
 
-export function showToast(
-	message: string,
-	undoable: boolean | (() => void) = false,
-): void {
+export function showToast(message: string, action?: Toast["action"]): void {
 	const seq = ++toastSeq;
-	setState({ toast: { message, undo: undoable, seq } });
+	setState({ toast: { message, action, seq } });
 	setTimeout(() => {
 		if (state.toast?.seq === seq) setState({ toast: null });
 	}, 6000);
 }
 
+/** For a toast about an edit that Undo takes back. */
+export const UNDO = { label: "Undo", run: undo };
+
 /* ---------- workspaces ---------- */
 
-/** Make `ws` the open workspace, with fresh history and its saved expansion. */
-function open(ws: Workspace): void {
+interface SavedMap {
+	choice: Choice;
+	trail: Choice[];
+}
+
+/** Make `ws` the open workspace, with fresh history and what its map showed last. */
+function open(ws: Workspace, hasOld = false): void {
+	const saved = readSetting<SavedMap | undefined>(`map:${ws.id}`, undefined);
 	lastKey = undefined;
 	writeSetting("current", ws.id);
 	setState({
 		ws,
 		past: [],
 		future: [],
-		expanded: new Set(
-			readSetting<string[]>(`expanded:${ws.id}`, []).filter(
-				(id) => ws.nodes[id],
-			),
-		),
+		hasOld,
+		choice: saved?.choice ?? startChoice(ws, derive(ws).idx),
+		trail: saved?.trail ?? [],
 		selection: null,
+		agreed: 0,
 		linking: null,
 		focus: null,
 		anchor: null,
@@ -299,16 +381,34 @@ function open(ws: Workspace): void {
 	});
 }
 
+/** Opens a stored workspace; false when it can't be read. */
+async function openStored(id: string): Promise<boolean> {
+	const loaded = await loadWorkspace(id).catch(() => undefined);
+	if (!loaded) return false;
+	const old = await loadOld(id).catch(() => undefined);
+	writeSetting(`expanded:${id}`, undefined);
+	open(loaded.ws, !!old);
+	if (loaded.upgraded) welcome(loaded.ws);
+	return true;
+}
+
+/** After an upgrade: the suggested levels, to check. */
+function welcome(ws: Workspace): void {
+	if (ws.levels.length)
+		setState({
+			dialog: { kind: "model", tab: "levels", upgraded: true },
+		});
+}
+
 export async function init(): Promise<void> {
 	try {
 		const workspaces = await listWorkspaces();
 		const currentId = readSetting<string | undefined>("current", undefined);
 		const id =
 			workspaces.find((w) => w.id === currentId)?.id ?? workspaces[0]?.id;
-		const ws = id ? await loadWorkspace(id) : undefined;
 		setState({ workspaces });
-		if (ws) open(ws);
-		else await createWorkspace(emptyWorkspace("My workspace"));
+		if (!id || !(await openStored(id)))
+			await createWorkspace(emptyWorkspace("My workspace"));
 	} catch {
 		setState({ storageOk: false });
 		open(emptyWorkspace("My workspace"));
@@ -323,9 +423,8 @@ export async function init(): Promise<void> {
 export async function switchWorkspace(id: string): Promise<void> {
 	if (id === state.ws.id) return;
 	await flushSave();
-	const ws = await loadWorkspace(id).catch(() => undefined);
-	if (ws) open(ws);
-	else showToast("That workspace couldn’t be opened.");
+	if (!(await openStored(id)))
+		showToast("That workspace couldn’t be opened.");
 }
 
 export async function createWorkspace(ws: Workspace): Promise<void> {
@@ -339,7 +438,7 @@ export function newWorkspace(name: string): Promise<void> {
 }
 
 export function openSample(): Promise<void> {
-	return createWorkspace({ ...sampleWorkspace(), id: crypto.randomUUID() });
+	return createWorkspace({ ...sampleWorkspace(), id: newId() });
 }
 
 export function renameWorkspace(name: string): void {
@@ -358,25 +457,45 @@ export async function deleteCurrent(): Promise<void> {
 	clearTimeout(saveTimer);
 	unsaved = undefined;
 	await dbDelete(gone).catch(() => undefined);
-	writeSetting(`expanded:${gone}`, undefined);
+	writeSetting(`map:${gone}`, undefined);
+	writeSetting(`relationship:${gone}`, undefined);
 	const rest = state.workspaces.filter((w) => w.id !== gone);
 	setState({ workspaces: rest, dialog: null });
-	const next =
-		rest[0] && (await loadWorkspace(rest[0].id).catch(() => undefined));
-	if (next) open(next);
-	else await createWorkspace(emptyWorkspace("My workspace"));
+	if (!rest[0] || !(await openStored(rest[0].id)))
+		await createWorkspace(emptyWorkspace("My workspace"));
 }
 
-export function exportCurrent(): void {
-	const blob = new Blob([serializeWorkspace(state.ws)], {
+function download(ws: Workspace | OldWorkspace, suffix = ""): void {
+	const blob = new Blob([serializeWorkspace(ws)], {
 		type: "application/json",
 	});
 	const url = URL.createObjectURL(blob);
 	const a = document.createElement("a");
 	a.href = url;
-	a.download = `${state.ws.name.replace(/[^\w\- ]+/g, "").trim() || "workspace"}.json`;
+	a.download = `${ws.name.replace(/[^\w\- ]+/g, "").trim() || "workspace"}${suffix}.json`;
 	a.click();
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function exportCurrent(): void {
+	download(state.ws);
+}
+
+/** Exports the copy from before levels and relationships. */
+export async function exportOld(): Promise<void> {
+	const old = await loadOld(state.ws.id).catch(() => undefined);
+	if (old) download(old, " (before upgrade)");
+	else showToast("The old copy couldn’t be read.");
+}
+
+export async function deleteOldCopy(): Promise<void> {
+	try {
+		await deleteOld(state.ws.id);
+		setState({ hasOld: false });
+		showToast("Deleted the old copy");
+	} catch {
+		showToast("The old copy couldn’t be deleted.");
+	}
 }
 
 /** Imports a file without problems at once; otherwise shows them first. */
@@ -395,19 +514,24 @@ export async function importFile(file: File): Promise<void> {
 		return;
 	}
 	const check = checkWorkspaceFile(text);
-	if (check.ws && !check.problems.length) await importWorkspace(check.ws);
+	if (check.ws && !check.problems.length)
+		await importWorkspace(check.ws, check.upgraded);
 	else
 		setState({
 			dialog: { kind: "importReport", fileName: file.name, check },
 		});
 }
 
-export async function importWorkspace(ws: Workspace): Promise<void> {
+export async function importWorkspace(
+	ws: Workspace,
+	upgraded = false,
+): Promise<void> {
 	const name = state.workspaces.some((w) => w.name === ws.name)
 		? `${ws.name} (imported)`
 		: ws.name;
 	await createWorkspace({ ...ws, name });
 	showToast(`Imported “${name}”`);
+	if (upgraded) welcome(ws);
 }
 
 /** Copies the guide that lets an AI agent write a workspace file. */
@@ -428,65 +552,121 @@ The app is hosted at ${app} and the checker at ${app}check-workspace.mjs
 
 let focusSeq = 0;
 
-export function toggleExpand(id: string): void {
-	setState((s) => {
-		const expanded = new Set(s.expanded);
-		if (expanded.has(id)) {
-			// Collapsing also collapses everything inside, so it reopens tidy.
-			for (const other of subtree(s.ws, id)) expanded.delete(other);
-		} else {
-			expanded.add(id);
-		}
-		return { expanded, anchor: id };
+/** A request to zoom to nodes, or to everything. */
+const zoomRequest = (ids?: string[]) => ({
+	focus: { ids, seq: ++focusSeq },
+});
+
+/** Changes what the map shows, and fits all of it on the screen. */
+export function setChoice(change: (c: Choice, ws: Workspace) => Choice): void {
+	setState((s) => ({
+		choice: change(mapOf(s.ws, s.choice).choice, s.ws),
+		peek: null,
+		...zoomRequest(),
+	}));
+}
+
+/** The type and relationship filters are turned off. */
+export function clearFilters(): void {
+	setChoice((c) => ({
+		...c,
+		hiddenTypeIds: [],
+		hiddenRelationshipIds: [],
+	}));
+}
+
+/** The button on a card: opens the node, or closes it when it is open. */
+export function toggleContents(id: string): void {
+	const { ws } = state;
+	const name = ws.nodes[id]?.name || "Untitled";
+	const { choice, shown } = mapOf(ws, state.choice);
+	if (!shown.openable.has(id) && !shown.closable.has(id)) {
+		if (shown.filtered.has(id))
+			showToast(`The type filter hides what is in “${name}”.`, {
+				label: "Clear filters",
+				run: () => {
+					setState({ toast: null });
+					clearFilters();
+				},
+			});
+		return;
+	}
+	const next = shown.openable.has(id)
+		? openContents(choice, id)
+		: close(choice, id);
+	setState({ choice: next, anchor: id, peek: null });
+	const now = mapOf(ws, next).shown;
+	if (!shown.openable.has(id) && now.nodes.length === shown.nodes.length)
+		showToast(
+			`Everything in “${name}” is also in a node that is still open.`,
+		);
+}
+
+/** Back to what a workspace shows at first. Undo returns to what was shown. */
+export function toTopLevel(): void {
+	const { ws, choice, trail } = state;
+	setState({
+		choice: {
+			...startChoice(ws, derive(ws).idx),
+			lines: choice.lines,
+		},
+		trail: [],
+		peek: null,
+		...zoomRequest(),
+	});
+	showToast("Showing the top level", {
+		label: "Undo",
+		run: () => {
+			if (state.ws.id !== ws.id) return;
+			setState({ choice, trail, toast: null, ...zoomRequest() });
+		},
 	});
 }
 
-/** Expanded nodes that are drawn as open groups: they have children. */
-export function openGroups(s: AppState): string[] {
-	const { idx } = derive(s.ws);
-	return [...s.expanded].filter((id) => childrenOf(idx, id).length > 0);
+/** Shows only these nodes and what they are linked to. */
+export function showOnly(ids: string[]): void {
+	const only = ids.filter((id) => state.ws.nodes[id]);
+	if (!only.length) return;
+	setState((s) => {
+		const { choice } = mapOf(s.ws, s.choice);
+		return {
+			trail: choice.only ? [...s.trail, choice].slice(-50) : [choice],
+			choice: { ...choice, opened: [], closed: [], extra: [], only },
+			selection: { kind: "node", id: only.at(-1)! },
+			dialog: null,
+			peek: null,
+			...zoomRequest(),
+		};
+	});
 }
 
-/** The top-level node above `id`, or `id` itself. */
-function rootOf(ws: Workspace, id: string): string {
-	return ancestors(ws, id)[0] ?? id;
+/** One step back from "Show only", or all the way to the map. */
+export function leaveOnly(toMap = false): void {
+	setState((s) => {
+		const at = toMap
+			? s.trail.findLastIndex((c) => !c.only)
+			: s.trail.length - 1;
+		const to = s.trail[at] ?? {
+			...startChoice(s.ws, derive(s.ws).idx),
+			lines: s.choice.lines,
+		};
+		const last = to.only?.at(-1);
+		return {
+			choice: to,
+			trail: s.trail.slice(0, Math.max(at, 0)),
+			selection: last ? { kind: "node", id: last } : s.selection,
+			peek: null,
+			...zoomRequest(),
+		};
+	});
 }
 
-/**
- * Collapse every open node. The view stays put around the selection's top-level
- * node (else the first one that was open), and the message's Undo reopens
- * exactly what was open.
- */
-export function collapseAll(): void {
-	const open = openGroups(state);
-	if (!open.length) return;
-	const before = state.expanded;
-	const sel = state.selection;
-	const selId =
-		sel?.kind === "node"
-			? sel.id
-			: sel?.kind === "links"
-				? state.ws.links[sel.linkIds[0] ?? ""]?.from
-				: undefined;
-	const anchor =
-		selId && state.ws.nodes[selId]
-			? rootOf(state.ws, selId)
-			: rootOf(state.ws, open[0]!);
-	setState({ expanded: new Set(), anchor });
-	const wsId = state.ws.id;
-	showToast(
-		`Collapsed ${open.length} ${open.length === 1 ? "node" : "nodes"}`,
-		() => {
-			if (state.ws.id !== wsId) return;
-			setState({
-				expanded: new Set(
-					[...before].filter((id) => state.ws.nodes[id]),
-				),
-				anchor,
-				toast: null,
-			});
-		},
-	);
+/** Opens one way down to each of the nodes. */
+function revealed(s: AppState, ids: string[]): Choice {
+	const { idx, ev } = derive(s.ws);
+	let { choice } = mapOf(s.ws, s.choice);
+	for (const id of ids) choice = revealIn(s.ws, idx, ev, choice, id);
+	return choice;
 }
 
 export function select(selection: Selection): void {
@@ -496,26 +676,37 @@ export function select(selection: Selection): void {
 	}));
 }
 
-/** Expand only the ancestors needed to show the given links, then zoom to their ends. */
+/** Shows the ends of the links, then zooms to them. */
 export function reveal(linkIds: string[]): void {
-	setState((s) => {
-		const ids = linkIds.flatMap((id) => {
-			const link = s.ws.links[id];
-			return link ? [link.from, link.to] : [];
-		});
-		return {
-			expanded: revealLinks(s.ws, s.expanded, linkIds),
-			focus: { ids, seq: ++focusSeq },
-		};
-	});
+	const ids = [
+		...new Set(
+			linkIds.flatMap((id) => {
+				const link = state.ws.links[id];
+				return link ? [link.from, link.to] : [];
+			}),
+		),
+	];
+	const { selection } = state;
+	const { choice, shown } = mapOf(state.ws, state.choice);
+	if (!choice.only)
+		setState((s) => ({ choice: revealed(s, ids), ...zoomRequest(ids) }));
+	else if (ids.every((id) => shown.ids.has(id))) zoomTo(ids);
+	else {
+		showOnly([...new Set([...choice.only, ...ids])]);
+		setState({ selection });
+	}
 }
 
 export function zoomTo(ids: string[]): void {
-	setState({ focus: { ids, seq: ++focusSeq } });
+	setState(zoomRequest(ids));
 }
 
-export function openTypes(typeId?: string): void {
-	setState({ dialog: { kind: "types", typeId }, peek: null });
+export function fitAll(): void {
+	setState(zoomRequest());
+}
+
+export function openModel(tab: ModelTab = "levels", id?: string): void {
+	setState({ dialog: { kind: "model", tab, id }, peek: null });
 }
 
 export function showPeek(peek: Peek | null): void {
@@ -538,24 +729,22 @@ export function finishImport(
 	commit(next);
 	setState({ dialog: null });
 	goTo(rootId);
-	setState((s) => ({ expanded: new Set([...s.expanded, rootId]) }));
-	showToast(message, true);
+	setState((s) => ({ choice: openContents(s.choice, rootId) }));
+	showToast(message, UNDO);
 }
 
-/** Expands the node's ancestors, selects it and zooms to it. */
+/** Selects a node and zooms to it, after showing it if it is hidden. */
 export function goTo(id: string): void {
-	setState((s) => {
-		if (!s.ws.nodes[id]) return {};
-		const expanded = new Set(s.expanded);
-		for (const a of ancestors(s.ws, id)) expanded.add(a);
-		return {
-			expanded,
-			selection: { kind: "node", id },
-			panelOpen: true,
-			dialog: null,
-			focus: { ids: [id], seq: ++focusSeq },
-		};
-	});
+	if (!state.ws.nodes[id]) return;
+	const { choice, shown } = mapOf(state.ws, state.choice);
+	if (choice.only && !shown.ids.has(id)) return showOnly([id]);
+	setState((s) => ({
+		choice: revealed(s, [id]),
+		selection: { kind: "node", id },
+		panelOpen: true,
+		dialog: null,
+		...zoomRequest([id]),
+	}));
 }
 
 /** Whether something selected still exists, so the side panel has something to show. */
@@ -570,21 +759,26 @@ export function togglePanel(): void {
 	setState((s) => ({ panelOpen: !s.panelOpen }));
 }
 
-export function createNode(parentId?: string): void {
-	const [next, id] = addNode(state.ws, {
-		parentId,
-		typeIds: defaultTypeIds(state.ws),
-	});
+/** Makes a node, inside another or not, and shows its form. */
+export function createNode(homeId?: string): void {
+	const [next, id] = addNode(
+		state.ws,
+		{ typeIds: defaultTypeIds(state.ws) },
+		homeId,
+	);
 	commit(next);
 	setState((s) => {
-		const expanded = new Set(s.expanded);
-		if (parentId) expanded.add(parentId);
+		const { choice, shown } = mapOf(s.ws, s.choice);
 		return {
-			expanded,
+			choice: shown.ids.has(id)
+				? choice
+				: choice.only
+					? { ...choice, only: [...choice.only, id] }
+					: revealed(s, [id]),
 			selection: { kind: "node", id },
 			panelOpen: true,
 			editFocus: id,
-			focus: { ids: [id], seq: ++focusSeq },
+			...zoomRequest([id]),
 		};
 	});
 }
@@ -592,21 +786,23 @@ export function createNode(parentId?: string): void {
 export function removeNode(id: string, confirmed = false): void {
 	const node = state.ws.nodes[id];
 	if (!node) return;
-	const count = subtree(state.ws, id).size - 1;
-	if (count > 0 && !confirmed) {
+	const { idx } = derive(state.ws);
+	if (!confirmed && goesWith(idx, id).gone.size > 1) {
 		setState({ dialog: { kind: "deleteNode", id } });
 		return;
 	}
-	commit(deleteNode(state.ws, id));
+	commit(deleteNode(state.ws, id, idx));
 	setState({ selection: null, dialog: null });
-	showToast(`Deleted “${node.name || "Untitled"}”`, true);
+	showToast(`Deleted “${node.name || "Untitled"}”`, UNDO);
 }
 
 export function removeLink(id: string): void {
 	if (!state.ws.links[id]) return;
 	commit(deleteLink(state.ws, id));
-	setState({ selection: null });
-	showToast("Deleted link", true);
+	setState((s) => ({
+		selection: s.selection?.kind === "links" ? null : s.selection,
+	}));
+	showToast("Deleted link", UNDO);
 }
 
 export function startLinking(): void {
@@ -620,26 +816,72 @@ export function cancelLinking(): void {
 	setState({ linking: null });
 }
 
+/** Why a link can't be made, in a sentence. */
+export function problemText(ws: Workspace, problem: LinkProblem): string {
+	switch (problem.kind) {
+		case "self":
+			return "A node can’t be linked to itself.";
+		case "duplicate":
+			return "That link already exists.";
+		case "missing":
+			return "That no longer exists.";
+		case "types":
+			return `That relationship goes ${problem.why}.`;
+		case "circle":
+			return `That closes a circle, and ${problem.circle.what}: ${circleText(ws, problem.circle.ids)}.`;
+	}
+}
+
+/** The relationship for a new link: the last one used here, if it allows these types. */
+function relationshipFor(ws: Workspace, from: string, to: string): string {
+	const last = readSetting<string | undefined>(
+		`relationship:${ws.id}`,
+		undefined,
+	);
+	const order = [last, DEPENDS_ON, ...Object.keys(ws.relationships)];
+	const fits = order.find((id) => {
+		const rel = id && ws.relationships[id];
+		return rel && !typeProblem(ws, rel, from, to);
+	});
+	return fits ?? RELATES_TO;
+}
+
+/** Remembered for the next new link. */
+export function rememberRelationship(id: string): void {
+	writeSetting(`relationship:${state.ws.id}`, id);
+}
+
 /** Link `from` → `to`; says why when it can't. */
-export function link(from: string, to: string): void {
-	const result = addLink(state.ws, from, to);
-	if (typeof result === "string") {
+export function link(
+	from: string,
+	to: string,
+	relationshipId = relationshipFor(state.ws, from, to),
+): void {
+	const result = addLink(state.ws, relationshipId, from, to);
+	setState({ linking: null });
+	if (!Array.isArray(result)) {
 		showToast(
-			result === "self"
-				? "A node can’t require itself."
-				: result === "duplicate"
-					? "That link already exists."
-					: "That node no longer exists.",
+			result.kind === "duplicate"
+				? `“${state.ws.nodes[from]?.name || "Untitled"}” ${wording(state.ws.relationships[relationshipId])} that already.`
+				: problemText(state.ws, result),
 		);
-		setState({ linking: null });
+		// The one that is there can be given another relationship.
+		if (result.kind === "duplicate")
+			select({ kind: "links", linkIds: [result.linkId] });
 		return;
 	}
 	commit(result[0]);
-	setState({
-		linking: null,
-		selection: { kind: "links", linkIds: [result[1]] },
-		panelOpen: true,
-	});
+	select({ kind: "links", linkIds: [result[1]] });
+}
+
+/** Why the link can't be changed like this; undefined when it can. */
+export function whyNot(
+	ws: Workspace,
+	l: Link,
+	patch: Partial<Link>,
+): string | undefined {
+	const problem = linkProblem(ws, { ...l, ...patch });
+	return problem && problemText(ws, problem);
 }
 
 /** A node was clicked while in link mode. */

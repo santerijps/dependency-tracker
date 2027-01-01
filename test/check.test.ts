@@ -49,7 +49,7 @@ describe("checking a workspace file", () => {
 			checkWorkspaceFile(
 				'{"format":"dependency-tracker","workspace":{"nodes":[]}}',
 			).problems[0]?.text,
-		).toContain("version must be 2");
+		).toContain("version must be 3");
 		const noId = check((ws) => delete ws.nodes.web.id);
 		expect(noId.ws).toBeUndefined();
 		expect(noId.problems[0]?.text).toContain("Needs an id");
@@ -62,11 +62,20 @@ describe("checking a workspace file", () => {
 			"left out",
 		);
 		expectOnly(
-			(ws) => (ws.nodes.checkout.parentId = "nope"),
+			(ws) => (ws.nodes.checkout.parentId = "web"),
 			'error Node "checkout"',
-			"top level",
+			'relationship "contains"',
 		);
-		expectOnly((ws) => (ws.nodes.web.parentId = "guest"), "form a loop");
+		expectOnly(
+			(ws) => (ws.links["payments--identity"].relationshipId = "nope"),
+			'error Link "payments--identity"',
+			'"depends-on"',
+		);
+		expectOnly((ws) => (ws.types.story.levelId = "nope"), "no level");
+		expectOnly(
+			(ws) => ws.views[0].levels.only.push("nope"),
+			'error View "products"',
+		);
 		expect(found((ws) => (ws.nodes.web.typeIds = ["nope"]))[0]).toContain(
 			'Its type "nope" doesn’t exist',
 		);
@@ -145,11 +154,76 @@ describe("checking a workspace file", () => {
 		expectOnly((ws) => (rule(ws).then = "ok"), 'Unknown "then"');
 	});
 
-	test("circles are warned about", () => {
+	test("what can't be inside itself is left out", () => {
 		expectOnly(
 			(ws) =>
 				(ws.links.back = {
 					id: "back",
+					relationshipId: "contains",
+					from: "guest",
+					to: "web",
+				}),
+			'error Link "back"',
+			"Guest checkout → Web shop → Checkout → Guest checkout",
+		);
+	});
+
+	test("relationships", () => {
+		const rel = (patch: object) => (ws: Loose) =>
+			(ws.relationships.own = {
+				id: "own",
+				name: "deploys after",
+				backwards: "deploys before",
+				blocks: true,
+				line: { color: "teal", style: "solid" },
+				...patch,
+			});
+		expect(found(rel({}))).toEqual([]);
+		expectOnly(rel({ line: { color: "red", style: "solid" } }), "teal");
+		expectOnly(
+			rel({ toTypeIds: ["nope"] }),
+			'Unknown types in "toTypeIds"',
+		);
+		expectOnly(rel({ backwards: "" }), "warning", "backwards");
+		expectOnly(
+			(ws) => (ws.relationships.contains.blocks = true),
+			"built in",
+		);
+		expectOnly(
+			(ws) => {
+				rel({ toTypeIds: ["service"] })(ws);
+				ws.links.x = {
+					id: "x",
+					relationshipId: "own",
+					from: "guest",
+					to: "filters",
+				};
+			},
+			"warning",
+			"only to Service",
+		);
+	});
+
+	test("a home on a lower level is worth a look", () => {
+		expectOnly(
+			(ws) =>
+				(ws.links.odd = {
+					id: "odd",
+					relationshipId: "contains",
+					from: "guest",
+					to: "search",
+				}),
+			"warning Links",
+			"guest (Story) → search (Feature)",
+		);
+	});
+
+	test("circles of links that block are warned about", () => {
+		expectOnly(
+			(ws) =>
+				(ws.links.back = {
+					id: "back",
+					relationshipId: "depends-on",
 					from: "identity",
 					to: "payments",
 				}),
@@ -181,7 +255,7 @@ describe("the agent guide", () => {
 
 	test("its rules work once the properties they name exist", () => {
 		const file = JSON.parse(blocks[0]!);
-		const [work] = file.workspace.types;
+		const work = file.workspace.types.find((t: Loose) => t.id === "work");
 		work.properties.push(
 			{
 				id: "service-environment",

@@ -37,6 +37,14 @@ export interface NodeType {
 	statusPropertyId?: string;
 	/** A default type: nodes the user creates start with it. */
 	addToNew?: boolean;
+	/** The level of nodes whose first type this is. Unset: No level. */
+	levelId?: string;
+}
+
+/** A named step in the workspace's ordered list, top first. */
+export interface Level {
+	id: string;
+	name: string;
 }
 
 export type JsonValue =
@@ -56,12 +64,10 @@ export interface GraphNode {
 	description: string;
 	/** The types it is made of, most specific first. Without any it is a base node. */
 	typeIds: string[];
-	/** The `has` relationship: a node has at most one parent. */
-	parentId?: string;
 	values: Record<string, PropertyValue>;
 }
 
-/** The outcome of one `requires` link. */
+/** The outcome of one link that can block. "met" is shown as "Ready". */
 export type LinkState = "met" | "warning" | "blocked" | "unknown";
 
 export type Operator =
@@ -94,12 +100,24 @@ export interface Clause {
 	operand: Operand;
 }
 
+/** How finished a node is, in words: the states of its progress. */
+export type Progress = "done" | "partial" | "notDone" | "unknown";
+
+/** The target's progress is one of these, whatever its types. */
+export interface ProgressClause {
+	kind: "progress";
+	id: string;
+	is: Progress[];
+}
+
+export type RuleItem = Clause | ProgressClause | Group;
+
 export interface Group {
 	kind: "group";
 	id: string;
 	/** "all": every item must hold (AND); "any": at least one (OR). */
 	match: "all" | "any";
-	items: (Clause | Group)[];
+	items: RuleItem[];
 }
 
 export type RuleOutcome = "met" | "warning" | "blocked";
@@ -110,24 +128,76 @@ export interface Rule {
 	then: RuleOutcome;
 }
 
-/** The `requires` relationship: `from` (dependent) requires `to` (dependency). */
-export interface RequiresLink {
+export type LineColor =
+	"grey" | "blue" | "purple" | "teal" | "pink" | "brown" | "olive" | "indigo";
+
+/** A kind of link. Its three switches say all that it does. */
+export interface Relationship {
+	/** Built in: "contains", "depends-on" and "relates-to". */
 	id: string;
+	/** As in "A contains B". */
+	name: string;
+	/** As in "B is part of A"; the name itself when it is the same both ways. */
+	backwards: string;
+	bothWays?: boolean;
+	/** The second node can block the first. */
+	blocks: boolean;
+	/** Closing the first node hides the second: the first is a home of the second. */
+	hides: boolean;
+	/** The second's progress counts towards the first's. */
+	counts: boolean;
+	/** Links of this relationship may not form a circle. */
+	noCircles?: boolean;
+	/** The types it goes from and to. Unset: any. */
+	fromTypeIds?: string[];
+	toTypeIds?: string[];
+	/** For links without rules of their own. */
+	rules?: Rule[];
+	fallback?: RuleOutcome;
+	/** Dashed isn't offered: it is for lines that moved up from hidden nodes. */
+	line: { color: LineColor; style: "solid" | "dotted" };
+}
+
+/** `from —relationship→ to`, such as "Checkout depends on Payments". */
+export interface Link {
+	id: string;
+	relationshipId: string;
 	from: string;
 	to: string;
-	needs: string;
+	note: string;
 	/** Set when the user chose "Keep as is" on a rough link. */
 	roughAccepted?: boolean;
 	/** Checked in order; the first that matches decides the link's state. */
 	rules?: Rule[];
-	/** When no rule matches. Unset: the target's status decides, as without rules. */
+	/** When no rule matches. Unset: the target's progress decides, as without rules. */
 	fallback?: RuleOutcome;
+}
+
+/** Stands for the nodes whose main type has no level, in a list of level ids. */
+export const NO_LEVEL = "none";
+
+export type LevelChoice =
+	| { downTo: string }
+	/** Level ids, or NO_LEVEL. */
+	| { only: string[] };
+
+/** A saved choice of what the map shows. */
+export interface View {
+	id: string;
+	name: string;
+	levels: LevelChoice;
+	hiddenTypeIds: string[];
+	hiddenRelationshipIds: string[];
 }
 
 export interface Workspace {
 	id: string;
 	name: string;
-	nodes: Record<string, GraphNode>;
-	links: Record<string, RequiresLink>;
+	/** Top first. */
+	levels: Level[];
 	types: Record<string, NodeType>;
+	relationships: Record<string, Relationship>;
+	nodes: Record<string, GraphNode>;
+	links: Record<string, Link>;
+	views: View[];
 }

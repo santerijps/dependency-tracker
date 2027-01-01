@@ -1,120 +1,60 @@
 import { describe, expect, test } from "bun:test";
+import { addLink, emptyWorkspace } from "../src/model/edit";
+import { goesWith, indexGraph, isRough, wayTo } from "../src/model/graph";
 import {
-	ancestors,
-	attachedEdges,
-	indexGraph,
-	isRough,
-	revealLinks,
-	visibleEdges,
-	visibleNodes,
-} from "../src/model/graph";
+	CONTAINS,
+	DEPENDS_ON,
+	addRelationship,
+	updateRelationship,
+} from "../src/model/relationships";
 import { sampleWorkspace } from "../src/model/sample";
-import { cyclicLinks, evaluate } from "../src/model/status";
-import type { Workspace } from "../src/model/types";
+import { cyclicLinks, evaluate as run } from "../src/model/status";
+import type { Link, Workspace } from "../src/model/types";
 
 const ws = sampleWorkspace();
 const idx = indexGraph(ws);
+const evaluate = (w: Workspace) => run(w, indexGraph(w));
 
-describe("visibility", () => {
-	test("only top-level nodes are visible at first", () => {
-		expect(visibleNodes(idx, new Set())).toEqual([
-			"web",
-			"mobile",
-			"payments",
-			"inventory",
-			"identity",
-		]);
-	});
-
-	test("expanding shows children right after their parent", () => {
-		const v = visibleNodes(idx, new Set(["web"]));
-		expect(v.slice(0, 3)).toEqual(["web", "checkout", "search"]);
-		expect(v).not.toContain("pay-card");
-	});
-
-	test("children of a collapsed node stay hidden even if the child is expanded", () => {
-		expect(visibleNodes(idx, new Set(["checkout"]))).not.toContain(
-			"pay-card",
-		);
-	});
+const dep = (id: string, from: string, to: string): Link => ({
+	id,
+	relationshipId: DEPENDS_ON,
+	from,
+	to,
+	note: "",
+});
+/** The sample's homes, with only these dependencies, and one home each. */
+const withLinks = (w: Workspace, ...links: Link[]): Workspace => ({
+	...w,
+	links: Object.fromEntries(
+		[
+			...Object.values(w.links).filter(
+				(l) => l.relationshipId === CONTAINS && l.from !== "mobile",
+			),
+			...links,
+		].map((l) => [l.id, l]),
+	),
 });
 
-describe("rolled-up edges", () => {
-	test("links from hidden children roll up to the nearest visible ancestor", () => {
-		const edges = visibleEdges(ws, new Set(visibleNodes(idx, new Set())));
-		const webPay = edges.find((e) => e.id === "web->payments");
-		expect(webPay).toEqual({
-			id: "web->payments",
-			from: "web",
-			to: "payments",
-			linkIds: ["pay-card--payments"],
-			rolledUp: true,
-		});
-		expect(edges.find((e) => e.id === "payments->identity")?.rolledUp).toBe(
-			false,
-		);
+describe("homes", () => {
+	test("one way down to a node, from the top", () => {
+		expect(wayTo(idx, "pay-card")).toEqual(["web", "checkout"]);
+		expect(wayTo(idx, "web")).toEqual([]);
 	});
 
-	test("an expanded path shows the real link", () => {
-		const edges = visibleEdges(
-			ws,
-			new Set(visibleNodes(idx, new Set(["web", "checkout"]))),
-		);
-		expect(edges.find((e) => e.id === "pay-card->payments")?.rolledUp).toBe(
-			false,
-		);
-	});
-
-	test("links inside one collapsed node are not drawn", () => {
-		const local: Workspace = {
-			...ws,
-			links: {
-				...ws.links,
-				inner: {
-					id: "inner",
-					from: "guest",
-					to: "pay-card",
-					needs: "",
-				},
-			},
-		};
-		expect(
-			visibleEdges(local, new Set(visibleNodes(idx, new Set()))).some(
-				(e) => e.linkIds.includes("inner"),
-			),
-		).toBe(false);
-	});
-
-	test("reveal expands exactly the ancestors of both ends", () => {
-		expect(
-			[...revealLinks(ws, new Set(), ["pay-card--payments"])].sort(),
-		).toEqual(["checkout", "web"]);
-	});
-
-	test("a node's links include those of everything inside it", () => {
-		const edges = visibleEdges(
-			ws,
-			new Set(visibleNodes(idx, new Set(["web", "checkout"]))),
-		);
-		expect([...attachedEdges(ws, edges, "checkout")]).toEqual([
-			"pay-card->payments",
-		]);
-		expect(attachedEdges(ws, edges, "web").size).toBe(2);
-		expect(attachedEdges(ws, edges, "guest").size).toBe(0);
-	});
-
-	test("ancestors are listed from the top", () => {
-		expect(ancestors(ws, "pay-card")).toEqual(["web", "checkout"]);
-	});
-
-	test("links touching a node with children are rough", () => {
+	test("links touching a node with contents are rough", () => {
 		expect(isRough(idx, { from: "search", to: "inventory" })).toBe(true);
 		expect(isRough(idx, { from: "pay-card", to: "identity" })).toBe(false);
+	});
+
+	test("what goes with a node, and what stays", () => {
+		const { gone, kept } = goesWith(idx, "checkout");
+		expect([...gone].sort()).toEqual(["checkout", "guest"]);
+		expect([...kept]).toEqual(["pay-card"]);
 	});
 });
 
 describe("status", () => {
-	const ev = evaluate(ws, idx);
+	const ev = evaluate(ws);
 
 	test("a link to an unfinished dependency is blocked", () => {
 		expect(ev.links.get("pay-card--payments")).toBe("blocked");
@@ -125,10 +65,8 @@ describe("status", () => {
 	test("a partly done dependency blocks; a done one leaves the dependent fully workable", () => {
 		const run = (status: string) => {
 			const local = withValues({ guest: { "story-status": status } });
-			local.links = {
-				x: { id: "x", from: "search-box", to: "guest", needs: "" },
-			};
-			return evaluate(local, idx);
+			local.links = withLinks(ws, dep("x", "search-box", "guest")).links;
+			return evaluate(local);
 		};
 		const doing = run("doing");
 		expect(doing.links.get("x")).toBe("blocked");
@@ -148,16 +86,42 @@ describe("status", () => {
 			"pay-card": { "story-status": "done" },
 		});
 		local.nodes.checkout = { ...local.nodes.checkout!, values: {} };
-		local.links = {
-			x: { id: "x", from: "mobile", to: "checkout", needs: "" },
-		};
-		expect(evaluate(local, idx).links.get("x")).toBe("blocked");
+		local.links = withLinks(ws, dep("x", "mobile", "checkout")).links;
+		expect(evaluate(local).links.get("x")).toBe("blocked");
 	});
 
-	test("workability matches the sketch: 50%, 100%, 75%", () => {
+	test("workability is the share of unfinished bottom nodes that can be worked on", () => {
 		expect(ev.workability.get("checkout")).toBe(50);
 		expect(ev.workability.get("search")).toBe(100);
-		expect(ev.workability.get("web")).toBe(75);
+		// Four of its five stories.
+		expect(ev.workability.get("web")).toBe(80);
+	});
+
+	test("a bottom node is stuck when every way down to it passes a blocked node", () => {
+		const blocked = withLinks(ws, dep("x", "checkout", "payments"));
+		expect(evaluate(blocked).workability.get("web")).toBe(60);
+		// Guest checkout is now in Product search as well, which isn't blocked.
+		const both = addLink(blocked, CONTAINS, "search", "guest");
+		if (!Array.isArray(both)) throw new Error("not added");
+		expect(evaluate(both[0]).workability.get("web")).toBe(80);
+	});
+
+	test("a shared node counts once", () => {
+		const both = addLink(ws, CONTAINS, "search", "guest");
+		if (!Array.isArray(both)) throw new Error("not added");
+		const local = {
+			...both[0],
+			nodes: {
+				...ws.nodes,
+				guest: {
+					...ws.nodes.guest!,
+					values: { "story-status": "done" },
+				},
+			},
+		};
+		// Of five stories one is done and one is half done.
+		expect(evaluate(local).completion.get("web")).toBe(30);
+		expect(ev.completion.get("web")).toBe(10);
 	});
 
 	test("a node with its own blocked requirement is 0%", () => {
@@ -165,26 +129,18 @@ describe("status", () => {
 	});
 
 	test("a target with no status and no children is unknown", () => {
-		const local: Workspace = {
-			...ws,
-			links: { x: { id: "x", from: "guest", to: "mobile", needs: "" } },
-		};
-		expect(evaluate(local, idx).links.get("x")).toBe("unknown");
+		const local = withLinks(ws, dep("x", "guest", "mobile"));
+		expect(evaluate(local).links.get("x")).toBe("unknown");
 	});
 
 	test("a target without status takes the worst state of its children", () => {
-		const local: Workspace = {
-			...ws,
-			links: {
-				x: { id: "x", from: "mobile", to: "payments", needs: "" },
-			},
-		};
+		const local = withLinks(ws, dep("x", "mobile", "payments"));
 		local.nodes = {
 			...ws.nodes,
 			payments: { ...ws.nodes.payments!, values: {} },
 		};
 		// Endpoint children have no status, so the result is unknown rather than met.
-		expect(evaluate(local, idx).links.get("x")).toBe("unknown");
+		expect(evaluate(local).links.get("x")).toBe("unknown");
 	});
 
 	/** The sample with some node values changed. */
@@ -205,11 +161,12 @@ describe("status", () => {
 			checkout: { "feature-status": "done" },
 			guest: { "story-status": "done" },
 		});
-		local.links = {
-			...ws.links,
-			x: { id: "x", from: "mobile", to: "checkout", needs: "" },
-		};
-		const e = evaluate(local, idx);
+		local.links = withLinks(
+			ws,
+			ws.links["pay-card--payments"]!,
+			dep("x", "mobile", "checkout"),
+		).links;
+		const e = evaluate(local);
 		expect(e.unfinished.get("checkout")).toEqual(["pay-card"]);
 		expect(e.links.get("x")).toBe("blocked");
 		// Its workability comes from what's left inside: Pay with card is blocked.
@@ -223,7 +180,7 @@ describe("status", () => {
 			checkout: { "feature-status": "done" },
 			search: { "feature-status": "done" },
 		});
-		const e = evaluate(local, idx);
+		const e = evaluate(local);
 		expect(e.unfinished.get("checkout")).toEqual(["pay-card", "guest"]);
 		expect(e.unfinished.get("web")).toEqual(["checkout", "search"]);
 	});
@@ -234,10 +191,8 @@ describe("status", () => {
 			"pay-card": { "story-status": "done" },
 			guest: { "story-status": "done" },
 		});
-		local.links = {
-			x: { id: "x", from: "mobile", to: "checkout", needs: "" },
-		};
-		const e = evaluate(local, idx);
+		local.links = withLinks(ws, dep("x", "mobile", "checkout")).links;
+		const e = evaluate(local);
 		expect(e.unfinished.has("checkout")).toBe(false);
 		expect(e.links.get("x")).toBe("met");
 		expect(e.workability.has("checkout")).toBe(false);
@@ -245,7 +200,7 @@ describe("status", () => {
 
 	test("children with no status don't hold a done parent back", () => {
 		const local = withValues({ payments: { "service-status": "done" } });
-		expect(evaluate(local, idx).unfinished.has("payments")).toBe(false);
+		expect(evaluate(local).unfinished.has("payments")).toBe(false);
 	});
 
 	test("completion: status for leaves, the mean of children for parents", () => {
@@ -253,31 +208,27 @@ describe("status", () => {
 			guest: { "story-status": "done" },
 			"search-box": { "story-status": "doing" },
 		});
-		const e = evaluate(local, idx);
+		const e = evaluate(local);
 		expect(e.completion.get("guest")).toBe(100);
 		expect(e.completion.get("pay-card")).toBe(0);
 		expect(e.completion.get("checkout")).toBe(50);
 		// Children with no status don't count: Payments API uses its own status.
 		expect(e.completion.get("payments")).toBe(0);
 		// A node with no status and nothing inside has no completion.
-		expect(e.completion.has("mobile")).toBe(false);
+		expect(e.completion.has("pay-get")).toBe(false);
 	});
 
 	test("workability: done children don't count, only the work that is left", () => {
-		const e = evaluate(
-			withValues({ guest: { "story-status": "done" } }),
-			idx,
-		);
+		const e = evaluate(withValues({ guest: { "story-status": "done" } }));
 		expect(e.workability.has("guest")).toBe(false);
 		// Pay with card is all that's left, and it is blocked.
 		expect(e.workability.get("checkout")).toBe(0);
-		expect(e.workability.get("web")).toBe(50);
+		expect(e.workability.get("web")).toBe(75);
 	});
 
 	test("workability: a done node has none, even with a blocked requirement", () => {
 		const e = evaluate(
 			withValues({ "pay-card": { "story-status": "done" } }),
-			idx,
 		);
 		expect(e.blocked.has("pay-card")).toBe(true);
 		expect(e.workability.has("pay-card")).toBe(false);
@@ -291,61 +242,166 @@ describe("status", () => {
 				"pay-card": { "story-status": "done" },
 				guest: { "story-status": "done" },
 			}),
-			idx,
 		);
 		expect(e.workability.get("checkout")).toBe(100);
 	});
 
 	test("readiness counts met requirements, only where one has a status", () => {
-		const link = (from: string, to: string) => ({
-			id: `${from}-${to}`,
-			from,
-			to,
-			needs: "",
-		});
-		const withLinks = (...links: ReturnType<typeof link>[]): Workspace => ({
-			...ws,
-			links: Object.fromEntries(links.map((l) => [l.id, l])),
-		});
+		const link = (from: string, to: string) =>
+			dep(`${from}-${to}`, from, to);
 		expect(ev.readiness.get("payments")).toEqual({ met: 1, total: 1 });
 		// Partly done isn't met, and Mobile app has no status, so it doesn't count.
 		const mixed = withLinks(
+			ws,
 			link("guest", "identity"),
 			link("guest", "search-box"),
 			link("guest", "payments"),
 			link("guest", "mobile"),
 		);
-		expect(evaluate(mixed, idx).readiness.get("guest")).toEqual({
+		expect(evaluate(mixed).readiness.get("guest")).toEqual({
 			met: 1,
 			total: 3,
 		});
 		expect(
-			evaluate(withLinks(link("guest", "mobile")), idx).readiness.size,
+			evaluate(withLinks(ws, link("guest", "mobile"))).readiness.size,
 		).toBe(0);
 		// Done nodes have nothing left to get ready for.
 		expect(
-			evaluate(withLinks(link("identity", "inventory")), idx).readiness
+			evaluate(withLinks(ws, link("identity", "inventory"))).readiness
 				.size,
 		).toBe(0);
 	});
 
-	test("blocked nodes are counted in every parent above them", () => {
+	test("blocked nodes are counted in every node they are inside", () => {
 		expect([...ev.blockedInside].sort()).toEqual([
 			["checkout", 1],
+			["mobile", 1],
 			["web", 1],
 		]);
 	});
 
-	test("cycles are detected and blocked", () => {
-		const local: Workspace = {
-			...ws,
+	test("circles are found and blocked", () => {
+		const local = withLinks(
+			ws,
+			dep("a", "identity", "inventory"),
+			dep("b", "inventory", "identity"),
+			dep("c", "web", "identity"),
+		);
+		expect([...cyclicLinks(local)].sort()).toEqual(["a", "b"]);
+		const e = evaluate(local);
+		expect(e.links.get("a")).toBe("blocked");
+		expect(e.decided.get("a")).toEqual({ by: "circle" });
+	});
+});
+
+describe("the user's own relationships", () => {
+	const [base, deploys] = addRelationship(ws, "deploys after");
+	const made = updateRelationship(base, deploys, {
+		blocks: true,
+		fallback: "blocked",
+		rules: ["service-prod", "service-staging"].map((propertyId, i) => ({
+			id: propertyId,
+			then: i ? "warning" : "met",
+			when: {
+				kind: "group",
+				id: `${propertyId}-when`,
+				match: "all",
+				items: [
+					{
+						kind: "clause",
+						id: `${propertyId}-is`,
+						propertyId,
+						op: "eq",
+						operand: { from: "value", value: "deployed" },
+					},
+				],
+			},
+		})),
+	});
+	if (!("nodes" in made)) throw new Error("refused");
+	const after = (to: string, patch: Partial<Link> = {}) => {
+		const x = { ...dep("x", "filters", to), relationshipId: deploys };
+		const e = evaluate(withLinks(made, { ...x, ...patch }));
+		return [e.links.get("x"), e.decided.get("x")];
+	};
+
+	test("its rules decide: in production, in staging, or neither", () => {
+		const by = "relationship";
+		expect(after("identity")).toEqual(["met", { by, hit: 0 }]);
+		expect(after("inventory")).toEqual(["warning", { by, hit: 1 }]);
+		// A story has no such property: it counts as empty.
+		expect(after("guest")).toEqual(["blocked", { by, hit: -1 }]);
+	});
+
+	test("a link's own rules come first, with progress as a condition", () => {
+		const rules = [
+			{
+				id: "r",
+				then: "met" as const,
+				when: {
+					kind: "group" as const,
+					id: "g",
+					match: "all" as const,
+					items: [
+						{
+							kind: "progress" as const,
+							id: "p",
+							is: ["partial" as const, "done" as const],
+						},
+					],
+				},
+			},
+		];
+		expect(after("search-box", { rules })).toEqual([
+			"met",
+			{ by: "link", hit: 0 },
+		]);
+		// No rule matches and there is no fallback: progress decides.
+		expect(after("guest", { rules })).toEqual([
+			"blocked",
+			{ by: "progress" },
+		]);
+	});
+
+	test("a switch that would close a circle is refused", () => {
+		const [w, rel] = addRelationship(ws, "holds");
+		const local = {
+			...w,
 			links: {
-				a: { id: "a", from: "identity", to: "inventory", needs: "" },
-				b: { id: "b", from: "inventory", to: "identity", needs: "" },
-				c: { id: "c", from: "web", to: "identity", needs: "" },
+				...w.links,
+				back: { ...dep("back", "guest", "web"), relationshipId: rel },
 			},
 		};
-		expect([...cyclicLinks(local)].sort()).toEqual(["a", "b"]);
-		expect(evaluate(local, idx).links.get("a")).toBe("blocked");
+		expect(updateRelationship(local, rel, { hides: true })).toEqual({
+			ids: expect.arrayContaining(["web", "checkout", "guest"]),
+			what: "a node would be inside itself",
+		});
+		expect(
+			"nodes" in updateRelationship(local, rel, { blocks: true }),
+		).toBe(true);
+	});
+
+	test("allowed types are checked for new links", () => {
+		const next = updateRelationship(made, deploys, {
+			toTypeIds: ["service"],
+		});
+		if (!("nodes" in next)) throw new Error("refused");
+		expect(addLink(next, deploys, "guest", "filters")).toEqual({
+			kind: "types",
+			why: "only to Service",
+		});
+		expect(Array.isArray(addLink(next, deploys, "guest", "identity"))).toBe(
+			true,
+		);
+	});
+
+	test("the built-in switches are fixed", () => {
+		const same = updateRelationship(emptyWorkspace("x"), CONTAINS, {
+			blocks: true,
+			name: "holds",
+		});
+		expect(same).toMatchObject({
+			relationships: { contains: { name: "holds", blocks: false } },
+		});
 	});
 });

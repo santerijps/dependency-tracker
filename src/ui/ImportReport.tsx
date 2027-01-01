@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
 	problemCounts,
 	reportText,
@@ -22,7 +22,7 @@ export function ImportReport({
 	const { ws, problems } = check;
 	const ref = useRef<HTMLDialogElement>(null);
 	const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const d = ref.current;
 		if (d && !d.open) d.showModal();
 	}, []);
@@ -120,7 +120,7 @@ export function ImportReport({
 					<button
 						type="button"
 						class="btn p"
-						onClick={() => void importWorkspace(ws)}
+						onClick={() => void importWorkspace(ws, check.upgraded)}
 					>
 						Import anyway
 					</button>

@@ -20,7 +20,7 @@ export function stateClass(state: LinkState): string {
 }
 
 export const STATE_LABEL: Record<LinkState, string> = {
-	met: "Met",
+	met: "Ready",
 	warning: "Warning",
 	blocked: "Blocked",
 	unknown: "Not tracked",
@@ -84,7 +84,7 @@ export function pct(n: number): string {
 	return `${Math.round(n)}%`;
 }
 
-/** "1 child" / "3 children". */
-export function children(n: number): string {
-	return n === 1 ? "1 child" : `${n} children`;
+/** "1 node" / "3 nodes". */
+export function plural(n: number, one: string, many = `${one}s`): string {
+	return `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 }

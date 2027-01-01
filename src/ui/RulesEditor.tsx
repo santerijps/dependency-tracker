@@ -1,35 +1,38 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { updateLink } from "../model/edit";
+import { PROGRESSES } from "../model/file";
 import {
 	OPERATORS,
 	OP_LABEL,
 	OUTCOME_LABEL,
-	clauseResult,
+	PROGRESS_LABEL,
 	comparableKinds,
 	groupResult,
+	itemResult,
 	mapItem,
 	newClause,
 	newGroup,
+	newProgressClause,
 	newRule,
 	retarget,
 	takesList,
 	takesOperand,
-	targetProperty,
 	type ClauseResult,
+	type RuleContext,
 } from "../model/rules";
 import { nodeProperties, propertyLabels } from "../model/schema";
 import type {
 	Clause,
 	Group,
 	Operator,
+	ProgressClause,
 	PropertyDef,
 	PropertyValue,
-	RequiresLink,
 	Rule,
+	RuleItem,
 	RuleOutcome,
 	Workspace,
 } from "../model/types";
-import { commit, getState, useDerived } from "../state/store";
+import { useDerived } from "../state/store";
 import { Icon } from "./icons";
 
 const OUTCOMES: RuleOutcome[] = ["met", "warning", "blocked"];
@@ -41,33 +44,52 @@ const OUTCOME_CLASS: Record<RuleOutcome, string> = {
 /** Nested groups beyond this get hard to read in a side panel. */
 const MAX_DEPTH = 2;
 
+/** Properties under a heading, such as the type they belong to. */
+export interface PropGroup {
+	name: string;
+	props: PropertyDef[];
+}
+
+interface Rules {
+	rules?: Rule[];
+	fallback?: RuleOutcome;
+}
+
+/** What the rules belong to: one link, or a relationship and so all its links. */
+export interface RuleOwner extends Rules {
+	change: (fn: (now: Rules) => Rules, key?: string) => void;
+	/** Properties of the second node, which the rules check, and of the first. */
+	to: PropGroup[];
+	from: PropGroup[];
+	/** The link that the rules decide now; left out for a relationship. */
+	on?: RuleContext;
+	hit?: number;
+}
+
+const all = (groups: PropGroup[]) => groups.flatMap((g) => g.props);
+
 function setRules(
-	linkId: string,
+	owner: RuleOwner,
 	fn: (rules: Rule[]) => Rule[],
 	key?: string,
 ): void {
-	const ws = getState().ws;
-	const link = ws.links[linkId];
-	if (!link) return;
-	const rules = fn(link.rules ?? []);
-	commit(
-		updateLink(ws, linkId, {
-			rules: rules.length ? rules : undefined,
-			fallback: rules.length ? link.fallback : undefined,
-		}),
-		key,
-	);
+	owner.change(({ rules, fallback }) => {
+		const next = fn(rules ?? []);
+		return next.length
+			? { rules: next, fallback }
+			: { rules: undefined, fallback: undefined };
+	}, key);
 }
 
 function setItem(
-	linkId: string,
+	owner: RuleOwner,
 	ruleId: string,
 	itemId: string,
-	fn: (item: Clause | Group) => Clause | Group | null,
+	fn: (item: RuleItem) => RuleItem | null,
 	key?: string,
 ): void {
 	setRules(
-		linkId,
+		owner,
 		(rules) =>
 			rules.map((r) =>
 				r.id === ruleId
@@ -79,13 +101,29 @@ function setItem(
 }
 
 /** The node's properties, named so that they can be told apart. */
-function propsOf(ws: Workspace, nodeId: string): PropertyDef[] {
+export function propsOfNode(ws: Workspace, nodeId: string): PropGroup[] {
 	const node = ws.nodes[nodeId];
 	const labels = propertyLabels(ws, node);
-	return nodeProperties(ws, node).map((p) => ({
-		...p,
-		name: labels.get(p.id) ?? p.name,
-	}));
+	return [
+		{
+			name: node?.name || "Untitled",
+			props: nodeProperties(ws, node).map((p) => ({
+				...p,
+				name: labels.get(p.id) ?? p.name,
+			})),
+		},
+	].filter((g) => g.props.length);
+}
+
+/** The properties of these types, or of all. */
+export function propsOfTypes(ws: Workspace, typeIds?: string[]): PropGroup[] {
+	return Object.values(ws.types)
+		.filter((t) => t.properties.length && (typeIds?.includes(t.id) ?? true))
+		.sort((a, b) => a.name.localeCompare(b.name))
+		.map((t) => ({
+			name: t.name || "Untitled type",
+			props: t.properties,
+		}));
 }
 
 function ResultMark({ result }: { result: ClauseResult }) {
@@ -243,59 +281,77 @@ function ValueInput({
 	);
 }
 
-function ClauseEditor({
-	link,
+/** The value of the property list's entry for the node's progress. */
+const PROGRESS = "progress";
+
+function ItemEditor({
+	owner,
 	ruleId,
-	clause,
+	item,
 }: {
-	link: RequiresLink;
+	owner: RuleOwner;
 	ruleId: string;
-	clause: Clause;
+	item: Clause | ProgressClause;
 }) {
 	const { ws } = useDerived();
-	const targetProps = propsOf(ws, link.to);
-	const prop = targetProperty(ws, link, clause.propertyId);
+	const clause = item.kind === "clause" ? item : undefined;
+	const prop = all(owner.to).find((p) => p.id === clause?.propertyId);
 	const set = (fn: (c: Clause) => Clause, key?: string) =>
 		setItem(
-			link.id,
+			owner,
 			ruleId,
-			clause.id,
-			(item) => (item.kind === "clause" ? fn(item) : item),
+			item.id,
+			(x) => (x.kind === "clause" ? fn(x) : x),
 			key,
 		);
-	const deps = prop
-		? propsOf(ws, link.from).filter((p) =>
-				comparableKinds(prop.kind).includes(p.kind),
-			)
-		: [];
+	const fits = (p: PropertyDef) =>
+		!!prop && comparableKinds(prop.kind).includes(p.kind);
+	const deps = owner.from
+		.map((g) => ({ ...g, props: g.props.filter(fits) }))
+		.filter((g) => g.props.length);
 	const operandKey =
-		clause.operand.from === "dependent"
+		clause?.operand.from === "dependent"
 			? `dep:${clause.operand.propertyId ?? ""}`
 			: "value";
 	return (
 		<li class="clause">
 			<div class="cl">
-				<ResultMark result={clauseResult(ws, link, clause)} />
+				{owner.on && (
+					<ResultMark result={itemResult(ws, owner.on, item)} />
+				)}
 				<select
-					class={`input sm tok-p${prop ? "" : " bad"}`}
-					aria-label="Property of the target"
-					value={prop?.id ?? ""}
+					class={`input sm tok-p${prop || !clause ? "" : " bad"}`}
+					aria-label="What to check"
+					value={clause ? (prop?.id ?? "") : PROGRESS}
 					onChange={(e) => {
-						const next = targetProps.find(
-							(p) => p.id === e.currentTarget.value,
+						const v = e.currentTarget.value;
+						const next = all(owner.to).find((p) => p.id === v);
+						setItem(owner, ruleId, item.id, (x) =>
+							v === PROGRESS
+								? { ...newProgressClause(), id: x.id }
+								: retarget(
+										x.kind === "clause"
+											? x
+											: { ...newClause(), id: x.id },
+										next,
+									),
 						);
-						set((c) => retarget(c, next));
 					}}
 				>
-					{!prop && (
+					{clause && !prop && (
 						<option value="">
 							{clause.propertyId ? "Removed property" : "Choose…"}
 						</option>
 					)}
-					{targetProps.map((p) => (
-						<option key={p.id} value={p.id}>
-							target.{p.name}
-						</option>
+					<option value={PROGRESS}>Progress</option>
+					{owner.to.map((g) => (
+						<optgroup key={g.name} label={g.name}>
+							{g.props.map((p) => (
+								<option key={p.id} value={p.id}>
+									{p.name || "Unnamed"}
+								</option>
+							))}
+						</optgroup>
 					))}
 				</select>
 				<button
@@ -303,14 +359,49 @@ function ClauseEditor({
 					class="btn ic sm cl-x"
 					aria-label="Remove condition"
 					title="Remove condition"
-					onClick={() =>
-						setItem(link.id, ruleId, clause.id, () => null)
-					}
+					onClick={() => setItem(owner, ruleId, item.id, () => null)}
 				>
 					<Icon name="trash" />
 				</button>
 			</div>
-			{prop && (
+			{item.kind === "progress" && (
+				<div class="cl operand">
+					<span
+						class="checks sm"
+						role="group"
+						aria-label="Progress is one of"
+					>
+						{PROGRESSES.map((p) => (
+							<label key={p} class="check">
+								<input
+									type="checkbox"
+									checked={item.is.includes(p)}
+									onChange={(e) => {
+										const on = e.currentTarget.checked;
+										setItem(owner, ruleId, item.id, (x) =>
+											x.kind === "progress"
+												? {
+														...x,
+														is: PROGRESSES.filter(
+															(q) =>
+																q === p
+																	? on
+																	: x.is.includes(
+																			q,
+																		),
+														),
+													}
+												: x,
+										);
+									}}
+								/>
+								{PROGRESS_LABEL[p]}
+							</label>
+						))}
+					</span>
+				</div>
+			)}
+			{clause && prop && (
 				<div class="cl operand">
 					<select
 						class="input sm tok-op"
@@ -357,10 +448,20 @@ function ClauseEditor({
 								}}
 							>
 								<option value="value">a value</option>
-								{deps.map((p) => (
-									<option key={p.id} value={`dep:${p.id}`}>
-										dependent.{p.name}
-									</option>
+								{deps.map((g) => (
+									<optgroup
+										key={g.name}
+										label={`The first node: ${g.name}`}
+									>
+										{g.props.map((p) => (
+											<option
+												key={p.id}
+												value={`dep:${p.id}`}
+											>
+												its {p.name}
+											</option>
+										))}
+									</optgroup>
 								))}
 							</select>
 						)}
@@ -388,18 +489,18 @@ function ClauseEditor({
 }
 
 function GroupEditor({
-	link,
+	owner,
 	ruleId,
 	group,
 	depth,
 }: {
-	link: RequiresLink;
+	owner: RuleOwner;
 	ruleId: string;
 	group: Group;
 	depth: number;
 }) {
-	const add = (item: Clause | Group) =>
-		setItem(link.id, ruleId, group.id, (g) =>
+	const add = (item: RuleItem) =>
+		setItem(owner, ruleId, group.id, (g) =>
 			g.kind === "group" ? { ...g, items: [...g.items, item] } : g,
 		);
 	return (
@@ -411,7 +512,7 @@ function GroupEditor({
 					aria-label="How conditions combine"
 					value={group.match}
 					onChange={(e) =>
-						setItem(link.id, ruleId, group.id, (g) =>
+						setItem(owner, ruleId, group.id, (g) =>
 							g.kind === "group"
 								? {
 										...g,
@@ -432,7 +533,7 @@ function GroupEditor({
 						aria-label="Remove group"
 						title="Remove group"
 						onClick={() =>
-							setItem(link.id, ruleId, group.id, () => null)
+							setItem(owner, ruleId, group.id, () => null)
 						}
 					>
 						<Icon name="trash" />
@@ -444,18 +545,18 @@ function GroupEditor({
 					item.kind === "group" ? (
 						<li key={item.id}>
 							<GroupEditor
-								link={link}
+								owner={owner}
 								ruleId={ruleId}
 								group={item}
 								depth={depth + 1}
 							/>
 						</li>
 					) : (
-						<ClauseEditor
+						<ItemEditor
 							key={item.id}
-							link={link}
+							owner={owner}
 							ruleId={ruleId}
-							clause={item}
+							item={item}
 						/>
 					),
 				)}
@@ -506,9 +607,7 @@ function OutcomeSelect({
 				onChange((e.currentTarget.value as RuleOutcome) || undefined)
 			}
 		>
-			{statusOption && (
-				<option value="">the target’s status decides</option>
-			)}
+			{statusOption && <option value="">its progress decides</option>}
 			{OUTCOMES.map((o) => (
 				<option key={o} value={o}>
 					{OUTCOME_LABEL[o]}
@@ -519,22 +618,22 @@ function OutcomeSelect({
 }
 
 function RuleCard({
-	link,
+	owner,
 	rule,
 	index,
 	count,
 	hit,
 }: {
-	link: RequiresLink;
+	owner: RuleOwner;
 	rule: Rule;
 	index: number;
 	count: number;
 	hit: boolean;
 }) {
 	const { ws } = useDerived();
-	const result = groupResult(ws, link, rule.when);
+	const result = owner.on && groupResult(ws, owner.on, rule.when);
 	const move = (delta: number) =>
-		setRules(link.id, (rules) => {
+		setRules(owner, (rules) => {
 			const next = [...rules];
 			next.splice(index + delta, 0, ...next.splice(index, 1));
 			return next;
@@ -543,7 +642,10 @@ function RuleCard({
 		<li class={`rule${hit ? " hit" : ""}`}>
 			<div class="rh">
 				<b>Rule {index + 1}</b>
-				<span class={`pill ${hit ? OUTCOME_CLASS[rule.then] : ""}`}>
+				<span
+					class={`pill ${hit ? OUTCOME_CLASS[rule.then] : ""}`}
+					hidden={result === undefined}
+				>
 					{hit
 						? "decides now"
 						: result === "incomplete"
@@ -577,7 +679,7 @@ function RuleCard({
 					aria-label={`Delete rule ${index + 1}`}
 					title="Delete rule"
 					onClick={() =>
-						setRules(link.id, (rules) =>
+						setRules(owner, (rules) =>
 							rules.filter((r) => r.id !== rule.id),
 						)
 					}
@@ -586,7 +688,7 @@ function RuleCard({
 				</button>
 			</div>
 			<GroupEditor
-				link={link}
+				owner={owner}
 				ruleId={rule.id}
 				group={rule.when}
 				depth={0}
@@ -598,7 +700,7 @@ function RuleCard({
 					value={rule.then}
 					onChange={(v) =>
 						v &&
-						setRules(link.id, (rules) =>
+						setRules(owner, (rules) =>
 							rules.map((r) =>
 								r.id === rule.id ? { ...r, then: v } : r,
 							),
@@ -610,29 +712,26 @@ function RuleCard({
 	);
 }
 
-/** Ordered rules for one link: the first that matches decides its state. */
-export function RulesEditor({ link }: { link: RequiresLink }) {
-	const { ws, ev } = useDerived();
-	const rules = link.rules ?? [];
-	const hit = ev.ruleHit.get(link.id);
-	const targetProps = propsOf(ws, link.to);
-	const target = ws.nodes[link.to]?.name || "the target";
+/** Ordered rules: the first that matches decides a link's state. */
+export function RulesEditor({
+	owner,
+	empty,
+}: {
+	owner: RuleOwner;
+	/** What happens without rules. */
+	empty: string;
+}) {
+	const { hit, rules = [] } = owner;
 	return (
 		<section class="rules" aria-label="Rules">
 			<h3>Rules{rules.length > 1 ? " · first match wins" : ""}</h3>
-			{rules.length === 0 && (
-				<p class="muted">
-					{targetProps.length
-						? `Without rules, ${target}’s status decides. Add a rule to check its properties instead, such as “Prod equals Deployed”.`
-						: `Rules check ${target}’s properties. Give it a type with properties to add rules.`}
-				</p>
-			)}
+			{rules.length === 0 && <p class="muted">{empty}</p>}
 			{rules.length > 0 && (
 				<ol class="rule-list">
 					{rules.map((r, i) => (
 						<RuleCard
 							key={r.id}
-							link={link}
+							owner={owner}
 							rule={r}
 							index={i}
 							count={rules.length}
@@ -644,30 +743,41 @@ export function RulesEditor({ link }: { link: RequiresLink }) {
 							Otherwise
 							<OutcomeSelect
 								label="When no rule matches"
-								value={link.fallback}
+								value={owner.fallback}
 								statusOption
 								onChange={(fallback) =>
-									commit(
-										updateLink(getState().ws, link.id, {
-											fallback,
-										}),
-									)
+									owner.change((now) => ({
+										...now,
+										fallback,
+									}))
 								}
 							/>
 						</div>
 					</li>
 				</ol>
 			)}
-			{targetProps.length > 0 && (
-				<button
-					type="button"
-					class="btn o sm"
-					onClick={() => setRules(link.id, (r) => [...r, newRule()])}
-				>
-					<Icon name="plus" />
-					Add rule
-				</button>
-			)}
+			<button
+				type="button"
+				class="btn o sm"
+				onClick={() =>
+					setRules(owner, (r) => [
+						...r,
+						// Without properties, progress is all there is to check.
+						all(owner.to).length
+							? newRule()
+							: {
+									...newRule(),
+									when: {
+										...newGroup(),
+										items: [newProgressClause()],
+									},
+								},
+					])
+				}
+			>
+				<Icon name="plus" />
+				Add rule
+			</button>
 		</section>
 	);
 }

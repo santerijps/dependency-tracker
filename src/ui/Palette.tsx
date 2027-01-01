@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ancestors } from "../model/graph";
-import { goTo, setState, useStore } from "../state/store";
+import {
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "preact/hooks";
+import { wayTo } from "../model/graph";
+import { goTo, setState, showOnly, useMap } from "../state/store";
 import { Icon } from "./icons";
 import { searchNodes, type SearchHit } from "./search";
 import { TypeChip } from "./TypeChip";
@@ -39,13 +45,12 @@ function Marked({
 
 /** Search every node by name, description, type and property values. */
 export function Palette() {
-	const ws = useStore((s) => s.ws);
-	const expanded = useStore((s) => s.expanded);
+	const { ws, idx, shown } = useMap();
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState(0);
 	const ref = useRef<HTMLDialogElement>(null);
 	const listRef = useRef<HTMLUListElement>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const d = ref.current;
 		if (d && !d.open) d.showModal();
 	}, []);
@@ -58,8 +63,11 @@ export function Palette() {
 			?.scrollIntoView({ block: "nearest" });
 	}, [active]);
 	const close = () => setState({ dialog: null });
-	const choose = (id: string) => {
-		goTo(id);
+	const choose = (id: string, only = false) => {
+		if (only) {
+			showOnly([id]);
+			setState({ panelOpen: true });
+		} else goTo(id);
 		focusNode(id);
 	};
 	const nameHits = hits.filter((h) => h.field === "name");
@@ -68,8 +76,8 @@ export function Palette() {
 	const row = (hit: SearchHit, i: number) => {
 		const node = ws.nodes[hit.id];
 		if (!node) return null;
-		const path = ancestors(ws, hit.id);
-		const hidden = path.some((a) => !expanded.has(a));
+		const path = wayTo(idx, hit.id);
+		const hidden = !shown.ids.has(hit.id);
 		const where = path.length
 			? path.map((a) => ws.nodes[a]?.name || "Untitled").join(" › ")
 			: "top level";
@@ -90,7 +98,7 @@ export function Palette() {
 				aria-selected={i === active}
 				class={`res${i === active ? " on" : ""}`}
 				onMouseMove={() => setActive(i)}
-				onClick={() => choose(hit.id)}
+				onClick={(e) => choose(hit.id, e.shiftKey)}
 			>
 				<TypeChip ws={ws} node={node} />
 				<span class="res-main">
@@ -120,6 +128,17 @@ export function Palette() {
 					{where}
 					{hidden ? " · hidden" : ""}
 				</span>
+				<button
+					type="button"
+					class="btn o sm res-only"
+					tabIndex={-1}
+					onClick={(e) => {
+						e.stopPropagation();
+						choose(hit.id, true);
+					}}
+				>
+					Show only
+				</button>
 			</li>
 		);
 	};
@@ -157,7 +176,7 @@ export function Palette() {
 						} else if (e.key === "Enter") {
 							e.preventDefault();
 							const hit = ordered[active];
-							if (hit) choose(hit.id);
+							if (hit) choose(hit.id, e.shiftKey);
 						}
 					}}
 				/>
@@ -197,7 +216,10 @@ export function Palette() {
 					<kbd>↑</kbd> <kbd>↓</kbd> move
 				</span>
 				<span>
-					<kbd>Enter</kbd> reveal and zoom
+					<kbd>Enter</kbd> go to it
+				</span>
+				<span>
+					<kbd>Shift</kbd> <kbd>Enter</kbd> show only it
 				</span>
 				<span>
 					<kbd>Esc</kbd> close

@@ -1,6 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { endpointView } from "../model/apiView";
-import { moveNode, subtree, updateLink, updateNode } from "../model/edit";
+import { addLink, deleteLink, linkProblem, updateNode } from "../model/edit";
+import { type GraphIndex, homesOf, kidsOf } from "../model/graph";
+import { CONTAINS, wording } from "../model/relationships";
 import {
 	addNodeType,
 	nodeTypes,
@@ -9,82 +11,49 @@ import {
 	setValue,
 	statusType,
 } from "../model/schema";
-import { ancestors, childrenOf, isRough } from "../model/graph";
-import { matchingClauses } from "../model/rules";
-import { statusOption, worst } from "../model/status";
+import { type Evaluation, statusOption } from "../model/status";
 import type {
 	GraphNode,
-	LinkState,
+	Link,
 	NodeType,
 	PropertyDef,
 	PropertyValue,
-	RequiresLink,
 	Workspace,
 } from "../model/types";
 import {
 	commit,
 	createNode,
 	getState,
-	openTypes,
-	removeLink,
+	openModel,
+	problemText,
 	removeNode,
-	reveal,
 	select,
 	setState,
+	showOnly,
 	showToast,
-	toggleExpand,
-	useDerived,
+	toggleContents,
+	UNDO,
+	useMap,
 	useStore,
-	zoomTo,
 } from "../state/store";
-import { STATE_LABEL, children, pct, stateClass } from "./format";
-import { StatusPill } from "./nodes";
-import { TypeChip } from "./TypeChip";
+import { pct } from "./format";
 import { PropertyField } from "./fields";
-import { RulesEditor } from "./RulesEditor";
+import { Icon } from "./icons";
+import { LinkPanel } from "./LinkPanel";
+import { NodePicker } from "./NodePicker";
+import { StatusPill } from "./nodes";
+import {
+	Close,
+	LongList,
+	name,
+	names,
+	pathLabel,
+	StatePill,
+} from "./panelParts";
 import { EndpointTitle, SpecSections } from "./SpecView";
-import { Icon, STATE_ICON } from "./icons";
+import { TypeChip } from "./TypeChip";
 
-function name(ws: Workspace, id: string): string {
-	return ws.nodes[id]?.name || "Untitled";
-}
-
-/** "Web shop › Checkout › Pay with card" */
-function pathLabel(ws: Workspace, id: string): string {
-	return [...ancestors(ws, id), id].map((a) => name(ws, a)).join(" › ");
-}
-
-function StatePill({ state, text }: { state: LinkState; text?: string }) {
-	return (
-		<span class={`pill ${stateClass(state)}`}>
-			<Icon name={STATE_ICON[state]} />
-			{text ?? STATE_LABEL[state]}
-		</span>
-	);
-}
-
-function Close() {
-	return (
-		<button
-			type="button"
-			class="btn ic close"
-			aria-label="Close panel"
-			onClick={() => setState({ panelOpen: false })}
-		>
-			<Icon name="x" />
-		</button>
-	);
-}
-
-/** A list of names: "A", "A and B", "A, B and 2 more". */
-function names(list: string[]): string {
-	if (list.length <= 1) return list[0] ?? "";
-	if (list.length === 2) return `${list[0]} and ${list[1]}`;
-	if (list.length === 3) return `${list[0]}, ${list[1]} and ${list[2]}`;
-	return `${list[0]}, ${list[1]} and ${list.length - 2} more`;
-}
-
-/** Done options can't be chosen while children are unfinished; says why. */
+/** Done options can't be chosen while something that counts towards it is unfinished; says why. */
 function statusLimits(
 	prop: PropertyDef,
 	value: PropertyValue | undefined,
@@ -94,13 +63,11 @@ function statusLimits(
 	const done = (prop.options ?? []).filter((o) => o.meaning === "done");
 	if (!done.length) return undefined;
 	const isDone = done.some((o) => o.id === value);
-	const n = children(openKids.length);
-	const verb = openKids.length === 1 ? "isn’t" : "aren’t";
 	return {
 		disabled: done.map((o) => o.id),
 		note: isDone
-			? `Counts as partly done: ${n} ${verb} done yet (${names(openKids)}).`
-			: `Can’t be ${done[0]!.label} while ${n} ${verb} done: ${names(openKids)}.`,
+			? `Counts as partly done until these are done: ${names(openKids)}.`
+			: `Can’t be ${done[0]!.label} until these are: ${names(openKids)}.`,
 	};
 }
 
@@ -119,9 +86,9 @@ function TypesField({ ws, node }: { ws: Workspace; node: GraphNode }) {
 		if (statusOption(ws, node) && from && from.id !== status?.id)
 			showToast(
 				`${message ? `${message} ` : ""}Its status now comes from ${from.name || "Untitled type"}.`,
-				true,
+				UNDO,
 			);
-		else if (message) showToast(message, true);
+		else if (message) showToast(message, UNDO);
 	};
 	const remove = (type: NodeType) => {
 		const next = removeNodeType(getState().ws, node.id, type.id);
@@ -214,7 +181,7 @@ function TypesField({ ws, node }: { ws: Workspace; node: GraphNode }) {
 				<button
 					type="button"
 					class="btn o"
-					onClick={() => openTypes(types[0]?.id)}
+					onClick={() => openModel("types", types[0]?.id)}
 				>
 					<Icon name="types" />
 					<span>Edit types</span>
@@ -281,356 +248,201 @@ function TypeFields({
 	);
 }
 
-/** Why a link is in its state, in words. */
-function reason(
-	ws: Workspace,
-	link: RequiresLink,
-	state: LinkState,
-	cyclic: boolean,
-	hit: number | undefined,
-	/** The target's unfinished children, when it is marked done. */
-	open: string[] | undefined,
-): string {
-	if (cyclic) return "These links form a cycle.";
-	const target = ws.nodes[link.to];
-	if (!target) return "The required node no longer exists.";
-	const rule = hit === undefined ? undefined : link.rules?.[hit];
-	if (rule) {
-		const why = matchingClauses(ws, link, rule.when);
-		return `Rule ${hit! + 1} matched${why.length ? `: ${why.join(", and ")}` : ""}.`;
-	}
-	if (hit === -1) return "No rule matched, so the fallback decides.";
-	const noMatch = link.rules?.length ? "No rule matched. " : "";
-	const option = statusOption(ws, target);
-	const meaning = {
-		done: "done",
-		partial: "partly done",
-		notDone: "not done",
-	} as const;
-	if (option?.meaning && open?.length)
-		return `${noMatch}${name(ws, link.to)} is marked ${option.label}, but ${children(open.length)} of it ${open.length === 1 ? "isn’t" : "aren’t"} done yet, so it counts as partly done.`;
-	if (option?.meaning)
-		return `${noMatch}${name(ws, link.to)} is ${option.label} (${meaning[option.meaning]}).`;
-	if (state === "unknown")
-		return `${noMatch}${name(ws, link.to)} has no status, so this can’t be checked.`;
-	return `${noMatch}Based on the children of ${name(ws, link.to)}.`;
-}
-
-function Crumbs({ ws, id }: { ws: Workspace; id: string }) {
-	return (
-		<span class="crumb">
-			{ancestors(ws, id).map((a) => (
-				<span key={a}>
-					{name(ws, a)}
-					<span class="sep" aria-hidden="true">
-						{" › "}
-					</span>
-				</span>
-			))}
-			<b>{name(ws, id)}</b>
-		</span>
-	);
-}
-
-/** Pick a node from `ids`, labelled by full path. */
-function NodeSelect({
+/** The nodes this one is part of: several, one or none. */
+function Homes({
+	ws,
+	idx,
 	id,
-	label,
-	value,
-	ids,
-	none,
-	onChange,
 }: {
+	ws: Workspace;
+	idx: GraphIndex;
 	id: string;
-	label: string;
-	value: string | undefined;
-	ids: string[];
-	none?: string;
-	onChange: (value: string | undefined) => void;
 }) {
-	const { ws } = useDerived();
-	const options = ids
-		.map((i) => [i, pathLabel(ws, i)] as const)
-		.sort((a, b) => a[1].localeCompare(b[1]));
-	return (
-		<label class="field" for={id}>
-			<span>{label}</span>
-			<select
-				id={id}
-				class="input"
-				value={value ?? ""}
-				onChange={(e) => onChange(e.currentTarget.value || undefined)}
-			>
-				{none !== undefined && <option value="">{none}</option>}
-				{options.map(([i, text]) => (
-					<option key={i} value={i}>
-						{text}
-					</option>
-				))}
-			</select>
-		</label>
+	const links = (idx.into.get(id) ?? []).filter(
+		(l) => ws.relationships[l.relationshipId]?.hides,
 	);
-}
-
-function LinkEditor({ link }: { link: RequiresLink }) {
-	const { ws, idx } = useDerived();
-	const [refining, setRefining] = useState(false);
-	const rough = isRough(idx, link) && !link.roughAccepted;
-	const fromKids = childrenOf(idx, link.from).length;
-	const toKids = childrenOf(idx, link.to).length;
-	const roughEnd =
-		fromKids > 0
-			? `${name(ws, link.from)} has ${fromKids} ${fromKids === 1 ? "child" : "children"}`
-			: `${name(ws, link.to)} has ${toKids} ${toKids === 1 ? "child" : "children"}`;
+	const homes = new Set(homesOf(idx, id));
 	return (
-		<>
-			{rough && (
-				<div class="state acc">
-					<span class="rough-mark" aria-hidden="true">
-						≈
-					</span>
-					<div>
-						<b>Rough link.</b> {roughEnd}. Point it at the one that
-						needs this, or keep it as is.
-						<div class="row">
+		<div class="field" role="group" aria-labelledby="homes-label">
+			<span class="field-label" id="homes-label">
+				Part of
+			</span>
+			{links.length > 0 ? (
+				<ul class="node-types">
+					{links.map((l) => (
+						<li key={l.id}>
 							<button
 								type="button"
-								class="btn o sm"
-								aria-expanded={refining}
-								onClick={() => setRefining(!refining)}
-							>
-								Refine…
-							</button>
-							<button
-								type="button"
-								class="btn sm"
+								class="nt-name home-btn"
+								title={pathLabel(ws, idx, l.from)}
 								onClick={() =>
-									commit(
-										updateLink(ws, link.id, {
-											roughAccepted: true,
-										}),
-									)
+									select({ kind: "node", id: l.from })
 								}
 							>
-								Keep as is
+								{pathLabel(ws, idx, l.from)}
 							</button>
-						</div>
-					</div>
-				</div>
+							{l.relationshipId !== CONTAINS && (
+								<em class="tag">
+									{wording(
+										ws.relationships[l.relationshipId],
+										true,
+									)}
+								</em>
+							)}
+							<button
+								type="button"
+								class="btn ic sm"
+								aria-label={`Take out of ${name(ws, l.from)}`}
+								title={`Take out of ${name(ws, l.from)}`}
+								onClick={() => {
+									commit(deleteLink(getState().ws, l.id));
+									showToast(
+										`Took it out of “${name(ws, l.from)}”`,
+										UNDO,
+									);
+								}}
+							>
+								<Icon name="x" />
+							</button>
+						</li>
+					))}
+				</ul>
+			) : (
+				<span class="muted">Nothing: it is at the top.</span>
 			)}
-			{(refining || !rough) && (fromKids > 0 || toKids > 0) && (
-				<div class="refine">
-					{fromKids > 0 && (
-						<NodeSelect
-							id="refine-from"
-							label="Dependent (what needs it)"
-							value={link.from}
-							ids={[...subtree(ws, link.from)]}
-							onChange={(v) =>
-								v &&
-								commit(updateLink(ws, link.id, { from: v }))
-							}
-						/>
-					)}
-					{toKids > 0 && (
-						<NodeSelect
-							id="refine-to"
-							label="Dependency (what is needed)"
-							value={link.to}
-							ids={[...subtree(ws, link.to)]}
-							onChange={(v) =>
-								v && commit(updateLink(ws, link.id, { to: v }))
-							}
-						/>
-					)}
-				</div>
-			)}
-			<label class="field" for="link-needs">
-				<span>Needs</span>
-				<input
-					id="link-needs"
-					class="input"
-					value={link.needs}
-					placeholder="What exactly is needed, e.g. the refunds endpoint"
-					onInput={(e) =>
-						commit(
-							updateLink(getState().ws, link.id, {
-								needs: e.currentTarget.value,
-							}),
-							`needs:${link.id}`,
-						)
+			<div>
+				<NodePicker
+					label={
+						links.length ? "Put in another too" : "Put in a node"
 					}
+					leaveOut={new Set([id, ...homes])}
+					why={(home) => {
+						const problem = linkProblem(ws, {
+							id: "",
+							relationshipId: CONTAINS,
+							from: home,
+							to: id,
+							note: "",
+						});
+						return problem && problemText(ws, problem);
+					}}
+					onPick={(home) => {
+						const made = addLink(getState().ws, CONTAINS, home, id);
+						if (Array.isArray(made)) commit(made[0]);
+						else showToast(problemText(ws, made));
+					}}
 				/>
-			</label>
-			<RulesEditor link={link} />
-		</>
+			</div>
+		</div>
 	);
 }
 
-function LinkPaths({ linkIds }: { linkIds: string[] }) {
-	const { ws, ev } = useDerived();
-	const expanded = useStore((s) => s.expanded);
-	const links = linkIds
-		.map((id) => ws.links[id])
-		.filter((l) => l !== undefined);
-	const first = links[0];
-	if (!first) return null;
-	const isVisible = (id: string) =>
-		ancestors(ws, id).every((a) => expanded.has(a));
-	const allVisible = links.every((l) => isVisible(l.from) && isVisible(l.to));
-	const states = links.map((l) => ev.links.get(l.id) ?? "unknown");
-	const overall = worst(states);
-	const froms = new Set(links.map((l) => l.from));
-	const tos = new Set(links.map((l) => l.to));
-	const single = links.length === 1;
-	const title = single
-		? `${name(ws, first.from)} → ${name(ws, first.to)}`
-		: `${froms.size === 1 ? name(ws, first.from) : `${froms.size} nodes`} → ${tos.size === 1 ? name(ws, first.to) : `${tos.size} nodes`}`;
-	// Everything the links hold up, from the dependent up to the top.
-	const effect: string[] = [];
-	for (const l of links)
-		for (const id of [l.from, ...ancestors(ws, l.from).reverse()])
-			if (!effect.includes(id)) effect.push(id);
+/** The node's other links, by what they mean for it. */
+function Links({
+	ws,
+	idx,
+	ev,
+	id,
+}: {
+	ws: Workspace;
+	idx: GraphIndex;
+	ev: Evaluation;
+	id: string;
+}) {
+	const out = idx.out.get(id) ?? [];
+	const into = idx.into.get(id) ?? [];
+	const is = (l: Link, what: "hides" | "blocks") =>
+		ws.relationships[l.relationshipId]?.[what] === true;
+	const other = (l: Link) => !is(l, "hides") && !is(l, "blocks");
+	const groups: [string, Link[]][] = [
+		["Made of", out.filter((l) => is(l, "hides"))],
+		["Relies on", out.filter((l) => is(l, "blocks") && !is(l, "hides"))],
+		["Needed by", into.filter((l) => is(l, "blocks") && !is(l, "hides"))],
+		["Other links", [...out, ...into].filter(other)],
+	];
 	return (
 		<>
-			<div class="panel-head">
-				<div>
-					<div class="kicker">
-						{single
-							? "requires link"
-							: `${links.length} underlying links`}
-					</div>
-					<h2>{title}</h2>
-				</div>
-				<Close />
-			</div>
-			<div class="panel-body">
-				<div class={`state ${stateClass(overall)}`}>
-					<Icon name={STATE_ICON[overall]} />
-					<div>
-						<b>{STATE_LABEL[overall]}.</b>{" "}
-						{single
-							? reason(
-									ws,
-									first,
-									overall,
-									ev.cyclic.has(first.id),
-									ev.ruleHit.get(first.id),
-									ev.unfinished.get(first.to),
-								)
-							: `${states.filter((s) => s === "blocked").length} of ${links.length} links blocked.`}
-					</div>
-				</div>
-				<h3>{single ? "Dependency path" : "Dependency paths"}</h3>
-				<ol class="paths">
-					{links.map((l) => {
-						const state = ev.links.get(l.id) ?? "unknown";
-						return (
-							<li key={l.id} class="path">
-								<Crumbs ws={ws} id={l.from} />
-								<span class="req">
-									<span
-										class={`state-ic ${stateClass(state)}`}
-										title={STATE_LABEL[state]}
-									>
-										<Icon name={STATE_ICON[state]} />
-									</span>
-									requires <Crumbs ws={ws} id={l.to} />
-								</span>
-								{l.needs && (
-									<span class="needs">
-										Needs: <q>{l.needs}</q>
-									</span>
-								)}
-								{!single && (
-									<div class="row">
-										<button
-											type="button"
-											class="btn o sm"
-											onClick={() =>
-												select({
-													kind: "links",
-													linkIds: [l.id],
-												})
-											}
-										>
-											<Icon name="pen" />
-											Edit this link
-										</button>
-									</div>
-								)}
-							</li>
-						);
-					})}
-				</ol>
-				<div class="row">
-					{allVisible ? (
-						<button
-							type="button"
-							class="btn o"
-							onClick={() =>
-								zoomTo(links.flatMap((l) => [l.from, l.to]))
-							}
-						>
-							<Icon name="fit" />
-							Zoom to {single ? "path" : "paths"}
-						</button>
-					) : (
-						<button
-							type="button"
-							class="btn a"
-							onClick={() => reveal(linkIds)}
-						>
-							<Icon name="right" />
-							Reveal {single ? "path" : "paths"}
-						</button>
-					)}
-				</div>
-				{single && <LinkEditor link={first} />}
-				<h3>Effect</h3>
-				<ul class="list">
-					{effect.map((id) => {
-						const w = ev.workability.get(id);
-						return (
-							<li key={id}>
-								<button
-									type="button"
-									class="list-btn"
-									onClick={() => select({ kind: "node", id })}
-								>
-									{name(ws, id)}
-								</button>
-								<span
-									class={`pill ${w === undefined || w === 100 ? "met" : w < 34 ? "block" : "warn"}`}
-								>
-									{w === undefined
-										? "Done"
-										: `${pct(w)} workable`}
-								</span>
-							</li>
-						);
-					})}
-				</ul>
-				{single && (
-					<div class="row">
-						<button
-							type="button"
-							class="btn o dng"
-							onClick={() => removeLink(first.id)}
-						>
-							<Icon name="trash" />
-							Delete link
-						</button>
-					</div>
-				)}
-			</div>
+			{groups.map(
+				([title, links]) =>
+					links.length > 0 && (
+						<section key={title}>
+							<h3>
+								{title} ({links.length})
+							</h3>
+							<LongList items={links}>
+								{(l) => {
+									const back = l.to === id;
+									const at = back ? l.from : l.to;
+									const rel =
+										ws.relationships[l.relationshipId];
+									const also =
+										title === "Made of"
+											? homesOf(idx, at)
+													.filter((h) => h !== id)
+													.map((h) => name(ws, h))
+											: [];
+									const state = ev.links.get(l.id);
+									const about = [
+										title === "Other links" ||
+										!["contains", "depends-on"].includes(
+											l.relationshipId,
+										)
+											? wording(rel, back)
+											: "",
+										also.length
+											? `also in ${names(also)}`
+											: "",
+										l.note,
+									].filter(Boolean);
+									return (
+										<li key={l.id}>
+											<button
+												type="button"
+												class="list-btn"
+												onClick={() =>
+													select(
+														title === "Made of"
+															? {
+																	kind: "node",
+																	id: at,
+																}
+															: {
+																	kind: "links",
+																	linkIds: [
+																		l.id,
+																	],
+																},
+													)
+												}
+											>
+												{name(ws, at)}
+												{about.length > 0 && (
+													<small>
+														{about.join(" · ")}
+													</small>
+												)}
+											</button>
+											{state ? (
+												<StatePill state={state} />
+											) : (
+												title === "Made of" &&
+												ev.blocked.has(at) && (
+													<StatePill state="blocked" />
+												)
+											)}
+										</li>
+									);
+								}}
+							</LongList>
+						</section>
+					),
+			)}
 		</>
 	);
 }
 
 function NodeEditor({ id }: { id: string }) {
-	const { ws, idx, ev } = useDerived();
-	const expanded = useStore((s) => s.expanded);
+	const { ws, idx, ev, choice, shown } = useMap();
 	const editFocus = useStore((s) => s.editFocus);
 	const editing = useStore((s) => s.editingSpec === id);
 	const nameRef = useRef<HTMLInputElement>(null);
@@ -649,36 +461,19 @@ function NodeEditor({ id }: { id: string }) {
 	if (!node) return null;
 	const types = nodeTypes(ws, node);
 	const status = statusType(ws, node);
-	const kids = childrenOf(idx, id);
-	// Children that aren't done keep this node from being done.
-	const openKids = kids
+	// What counts towards this node and isn't done keeps it from being done.
+	const openKids = (idx.counted.get(id) ?? [])
 		.filter((k) => {
 			const p = ev.progress.get(k);
 			return p === "warning" || p === "blocked";
 		})
 		.map((k) => name(ws, k));
-	const out = Object.values(ws.links).filter((l) => l.from === id);
-	const into = Object.values(ws.links).filter((l) => l.to === id);
-	const inside = subtree(ws, id);
-	const parents = Object.keys(ws.nodes).filter((n) => !inside.has(n));
+	const kids = kidsOf(idx, id);
 	const edit = (
 		patch: { name?: string; description?: string },
 		key: string,
 	) => commit(updateNode(getState().ws, id, patch), `${key}:${id}`);
 	const showSpec = spec !== undefined && !editing;
-	const linkRow = (link: RequiresLink, other: string) => (
-		<li key={link.id}>
-			<button
-				type="button"
-				class="list-btn"
-				onClick={() => select({ kind: "links", linkIds: [link.id] })}
-			>
-				{name(ws, other)}
-				{link.needs && <small>{link.needs}</small>}
-			</button>
-			<StatePill state={ev.links.get(link.id) ?? "unknown"} />
-		</li>
-	);
 	return (
 		<>
 			<div class="panel-head">
@@ -687,9 +482,9 @@ function NodeEditor({ id }: { id: string }) {
 						{types.length ? (
 							<TypeChip ws={ws} node={node} />
 						) : (
-							"Base node"
+							<span>Base node ·</span>
 						)}
-						{!showSpec && <span>· changes save as you type</span>}
+						{!showSpec && <span>changes save as you type</span>}
 					</div>
 					{spec ? (
 						<EndpointTitle spec={spec} name={node.name} />
@@ -781,14 +576,7 @@ function NodeEditor({ id }: { id: string }) {
 						/>
 					</label>
 					<TypesField ws={ws} node={node} />
-					<NodeSelect
-						id="node-parent"
-						label="Part of"
-						value={node.parentId}
-						ids={parents}
-						none="Nothing (top level)"
-						onChange={(v) => commit(moveNode(getState().ws, id, v))}
-					/>
+					<Homes ws={ws} idx={idx} id={id} />
 					<div class="facts">
 						<StatusPill
 							ws={ws}
@@ -817,37 +605,50 @@ function NodeEditor({ id }: { id: string }) {
 							openKids={openKids}
 						/>
 					))}
-					<h3>Requires ({out.length})</h3>
-					{out.length > 0 && (
-						<ul class="list">{out.map((l) => linkRow(l, l.to))}</ul>
-					)}
-					<h3>Required by ({into.length})</h3>
-					{into.length > 0 && (
-						<ul class="list">
-							{into.map((l) => linkRow(l, l.from))}
-						</ul>
-					)}
-					<h3>Children ({kids.length})</h3>
+					<Links ws={ws} idx={idx} ev={ev} id={id} />
 					<div class="row">
-						{kids.length > 0 && (
+						<button
+							type="button"
+							class="btn o"
+							onClick={() => showOnly([id])}
+						>
+							<Icon name="eye" />
+							Show only this
+						</button>
+						{choice.only && !choice.only.includes(id) && (
 							<button
 								type="button"
 								class="btn o"
-								onClick={() => toggleExpand(id)}
+								onClick={() => showOnly([...choice.only!, id])}
 							>
-								<Icon
-									name={expanded.has(id) ? "down" : "right"}
-								/>
-								{expanded.has(id) ? "Collapse" : "Expand"}
+								Show this too
 							</button>
 						)}
+						{kids.length > 0 &&
+							shown.ids.has(id) &&
+							!choice.only && (
+								<button
+									type="button"
+									class="btn o"
+									onClick={() => toggleContents(id)}
+								>
+									<Icon
+										name={
+											shown.openable.has(id)
+												? "down"
+												: "collapse"
+										}
+									/>
+									{shown.openable.has(id) ? "Open" : "Close"}
+								</button>
+							)}
 						<button
 							type="button"
 							class="btn o"
 							onClick={() => createNode(id)}
 						>
 							<Icon name="child" />
-							Add child
+							Add inside
 						</button>
 						<button
 							type="button"
@@ -880,13 +681,16 @@ function NodeEditor({ id }: { id: string }) {
 
 export function Inspector() {
 	const selection = useStore((s) => s.selection);
+	const about =
+		selection?.kind === "node" ? selection.id : selection?.linkIds.join();
 	return (
-		<aside class="panel" aria-label="Details">
+		// A new panel for each, so that it starts at the top.
+		<aside key={about} class="panel" aria-label="Details">
 			{selection?.kind === "node" && (
 				<NodeEditor key={selection.id} id={selection.id} />
 			)}
 			{selection?.kind === "links" && (
-				<LinkPaths
+				<LinkPanel
 					key={selection.linkIds.join()}
 					linkIds={selection.linkIds}
 				/>

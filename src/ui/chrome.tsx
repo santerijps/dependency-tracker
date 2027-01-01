@@ -1,6 +1,7 @@
 import { Fragment, type ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { subtree } from "../model/edit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { goesWith } from "../model/graph";
+import { addView, updateView } from "../model/views";
 import {
 	copyAgentGuide,
 	createNode,
@@ -10,7 +11,13 @@ import {
 	importFile,
 	newWorkspace,
 	openSample,
-	openTypes,
+	openModel,
+	commit,
+	deleteOldCopy,
+	derive,
+	exportOld,
+	getState,
+	mapOf,
 	redo,
 	removeNode,
 	renameWorkspace,
@@ -29,7 +36,9 @@ import { ImportReport } from "./ImportReport";
 import { OpenApiDialog } from "./OpenApiDialog";
 import { SpecDialog } from "./SpecView";
 import { Palette } from "./Palette";
-import { TypeEditor } from "./TypeEditor";
+import { ModelDialog } from "./ModelDialog";
+import { names } from "./panelParts";
+import { plural } from "./format";
 
 export function Logo() {
 	return (
@@ -79,6 +88,7 @@ export function ImportInput() {
 function WorkspaceMenu() {
 	const ws = useStore((s) => s.ws);
 	const workspaces = useStore((s) => s.workspaces);
+	const hasOld = useStore((s) => s.hasOld);
 	const [open, setOpen] = useState(false);
 	const root = useRef<HTMLDivElement>(null);
 	useEffect(() => {
@@ -207,6 +217,32 @@ function WorkspaceMenu() {
 						<Icon name="copy" />
 						Copy instructions for AI
 					</button>
+					{hasOld && (
+						<>
+							<div class="menu-sep" />
+							<div class="menu-label">
+								Copy from before levels
+							</div>
+							<button
+								type="button"
+								class="mi"
+								onClick={run(() => void exportOld())}
+							>
+								<Icon name="download" />
+								Export old copy
+							</button>
+							<button
+								type="button"
+								class="mi dng"
+								onClick={run(() =>
+									setState({ dialog: { kind: "deleteOld" } }),
+								)}
+							>
+								<Icon name="trash" />
+								Delete old copy…
+							</button>
+						</>
+					)}
 					<div class="menu-sep" />
 					<button
 						type="button"
@@ -230,16 +266,18 @@ const SHORTCUTS: [string[], string][] = [
 	[["/"], "Search"],
 	[[MOD, "K"], "Search, also while typing"],
 	[["N"], "New node"],
-	[["L"], "Link mode: click what needs it, then what it needs"],
+	[["L"], "Link mode: click one node, then the other"],
 	[["Tab"], "Move between nodes, links and controls"],
-	[["←", "↑", "→", "↓"], "Move to the nearest node that way"],
-	[["Enter"], "Select a node; again to expand or collapse it"],
+	[["←", "→"], "Move to the next node in the row"],
+	[["↑", "↓"], "Move to what it is part of, or to what is in it"],
+	[["Enter"], "Select a node; again to open or close it"],
+	[["O"], "Show only the selected node and what it is linked to"],
 	[["Delete"], "Delete the selection"],
-	[["Esc"], "Close, cancel, or clear the selection"],
+	[["Esc"], "Close, cancel, clear the selection, or leave “Show only”"],
 	[["\\"], "Show or hide the side panel"],
 	[["F"], "Show or hide the toolbar and controls"],
-	[["C"], "Collapse all open nodes"],
-	[["T"], "Edit node types"],
+	[["C"], "Back to the top level"],
+	[["T"], "Edit levels, types and relationships"],
 	[[MOD, "Z"], "Undo"],
 	[[MOD, "Shift", "Z"], "Redo"],
 	[["?"], "This list"],
@@ -277,7 +315,7 @@ export function TopBar() {
 			<button
 				type="button"
 				class={`btn o${linking ? " on" : ""}`}
-				title="Add a requires link (L)"
+				title="Link two nodes (L)"
 				aria-pressed={linking}
 				onClick={() => (linking ? cancelLinking() : startLinking())}
 			>
@@ -287,11 +325,11 @@ export function TopBar() {
 			<button
 				type="button"
 				class="btn o"
-				title="Edit node types"
-				onClick={() => openTypes()}
+				title="Model: levels, types and relationships (T)"
+				onClick={() => openModel()}
 			>
 				<Icon name="types" />
-				<span class="lbl">Types</span>
+				<span class="lbl">Model</span>
 			</button>
 			<span class="vr" />
 			<button
@@ -363,7 +401,7 @@ function Modal({
 	onSubmit?: () => void;
 }) {
 	const ref = useRef<HTMLDialogElement>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const d = ref.current;
 		if (d && !d.open) d.showModal();
 	}, []);
@@ -455,14 +493,16 @@ export function Dialogs() {
 		case "deleteNode": {
 			const node = ws.nodes[dialog.id];
 			if (!node) return null;
-			const inside = subtree(ws, dialog.id);
+			const { idx } = derive(ws);
+			const { gone, kept } = goesWith(idx, dialog.id);
 			const links = Object.values(ws.links).filter(
-				(l) => inside.has(l.from) || inside.has(l.to),
+				(l) => gone.has(l.from) || gone.has(l.to),
 			).length;
-			const kids = inside.size - 1;
+			const nameOf = (id: string) => ws.nodes[id]?.name || "Untitled";
+			const inside = [...gone].filter((id) => id !== dialog.id);
 			return (
 				<Modal
-					title={`Delete “${node.name || "Untitled"}” and ${kids} ${kids === 1 ? "node" : "nodes"} inside it?`}
+					title={`Delete “${nameOf(dialog.id)}” and ${plural(inside.length, "node")} inside it?`}
 					onSubmit={() => removeNode(dialog.id, true)}
 					actions={
 						<>
@@ -474,12 +514,57 @@ export function Dialogs() {
 					}
 				>
 					<p>
-						{links > 0
-							? `${links} ${links === 1 ? "link" : "links"} will be removed too. `
-							: ""}
-						You can undo this.
+						<b>Goes too:</b> {names(inside.map(nameOf))}
+						{links > 0 && `, and ${plural(links, "link")}`}.
+					</p>
+					{kept.size > 0 && (
+						<p>
+							<b>Stays:</b> {names([...kept].map(nameOf))}, also
+							part of something else.
+						</p>
+					)}
+					<p>You can undo this.</p>
+				</Modal>
+			);
+		}
+		case "deleteOld":
+			return (
+				<Modal
+					title="Delete the old copy?"
+					onSubmit={() => void deleteOldCopy()}
+					actions={
+						<>
+							{cancel}
+							<button type="submit" class="btn dng-fill">
+								Delete old copy
+							</button>
+						</>
+					}
+				>
+					<p>
+						“{ws.name}” itself stays as it is. Only the copy from
+						before it got levels is deleted. It can’t be undone.
 					</p>
 				</Modal>
+			);
+		case "view": {
+			const view = ws.views.find((v) => v.id === dialog.id);
+			return (
+				<NameDialog
+					title={view ? "Rename view" : "Save this view"}
+					initial={view?.name ?? ""}
+					label="Name"
+					submit={view ? "Rename" : "Save"}
+					onSubmit={(text) => {
+						const name = text.trim() || "Untitled view";
+						const { choice } = mapOf(ws, getState().choice);
+						commit(
+							view
+								? updateView(ws, view.id, { name })
+								: addView(ws, name, choice),
+						);
+					}}
+				/>
 			);
 		}
 		case "deleteWorkspace":
@@ -530,8 +615,14 @@ export function Dialogs() {
 					onSubmit={(name) => void newWorkspace(name)}
 				/>
 			);
-		case "types":
-			return <TypeEditor initial={dialog.typeId} />;
+		case "model":
+			return (
+				<ModelDialog
+					tab={dialog.tab}
+					id={dialog.id}
+					upgraded={dialog.upgraded}
+				/>
+			);
 		case "search":
 			return <Palette />;
 		case "importReport":
@@ -606,15 +697,13 @@ export function ToastBar() {
 	return (
 		<div class="toast" role="status">
 			<span>{toast.message}</span>
-			{toast.undo && (
+			{toast.action && (
 				<button
 					type="button"
 					class="btn o sm"
-					onClick={
-						typeof toast.undo === "function" ? toast.undo : undo
-					}
+					onClick={toast.action.run}
 				>
-					Undo
+					{toast.action.label}
 				</button>
 			)}
 			<button
@@ -657,8 +746,8 @@ export function EmptyState() {
 				</div>
 				<h2>Start your graph</h2>
 				<p class="muted">
-					Add a node, then link it with <b>has</b> (part of) or{" "}
-					<b>requires</b> (depends on).
+					Add a node, then link it to others: one <b>contains</b>{" "}
+					another, or <b>depends on</b> it, or whatever you call it.
 				</p>
 				<div class="acts">
 					<button
@@ -699,7 +788,7 @@ export function EmptyState() {
 						<kbd>L</kbd> link
 					</span>
 					<span>
-						<kbd>Enter</kbd> expand
+						<kbd>T</kbd> levels and types
 					</span>
 					<span>
 						<kbd>\</kbd> panel
@@ -724,11 +813,11 @@ export function LinkHint() {
 			<span>
 				{from ? (
 					<>
-						Click the node that <b>{from.name || "Untitled"}</b>{" "}
-						requires
+						Click the node to link <b>{from.name || "Untitled"}</b>{" "}
+						to
 					</>
 				) : (
-					"Click the node that needs something"
+					"Click the first node, such as the one that needs something"
 				)}
 			</span>
 			<button type="button" class="btn o sm" onClick={cancelLinking}>

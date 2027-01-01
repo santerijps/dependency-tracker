@@ -1,15 +1,18 @@
-import { newId } from "./edit";
+import { newId } from "./id";
 import { isEmpty, nodeProperties } from "./schema";
 import type {
 	Clause,
 	Group,
+	Link,
 	Operand,
 	Operator,
+	Progress,
+	ProgressClause,
 	PropertyDef,
 	PropertyKind,
 	PropertyValue,
-	RequiresLink,
 	Rule,
+	RuleItem,
 	RuleOutcome,
 	Workspace,
 } from "./types";
@@ -43,10 +46,26 @@ export const OPERATORS: Record<PropertyKind, Operator[]> = {
 };
 
 export const OUTCOME_LABEL: Record<RuleOutcome, string> = {
-	met: "Met",
+	met: "Ready",
 	warning: "Warning",
 	blocked: "Blocked",
 };
+
+export const PROGRESS_LABEL: Record<Progress, string> = {
+	done: "done",
+	partial: "partly done",
+	notDone: "not done",
+	unknown: "unknown",
+};
+
+/** What rules look at: the two ends of a link, and how finished the second is. */
+export interface RuleContext {
+	link: Pick<Link, "from" | "to"> & {
+		/** A relationship's rules name properties of types that an end may not have; those count as empty. */
+		anyType?: boolean;
+	};
+	progress: Progress;
+}
 
 /** Operators that compare against something. */
 export function takesOperand(op: Operator): boolean {
@@ -87,6 +106,10 @@ export function newClause(): Clause {
 	};
 }
 
+export function newProgressClause(): ProgressClause {
+	return { kind: "progress", id: newId(), is: ["done"] };
+}
+
 export function newGroup(match: Group["match"] = "all"): Group {
 	return { kind: "group", id: newId(), match, items: [newClause()] };
 }
@@ -102,13 +125,13 @@ export function newRule(then: RuleOutcome = "met"): Rule {
 export function mapItem(
 	group: Group,
 	id: string,
-	fn: (item: Clause | Group) => Clause | Group | null,
+	fn: (item: RuleItem) => RuleItem | null,
 ): Group {
 	if (group.id === id) {
 		const out = fn(group);
 		return out?.kind === "group" ? out : group;
 	}
-	const items: (Clause | Group)[] = [];
+	const items: RuleItem[] = [];
 	for (const item of group.items) {
 		if (item.id === id) {
 			const out = fn(item);
@@ -168,30 +191,40 @@ function equal(a: Plain, b: Plain): boolean {
 	return x === y;
 }
 
-export function targetProperty(
+function propertyOf(
 	ws: Workspace,
-	link: RequiresLink,
+	link: RuleContext["link"],
+	end: "from" | "to",
 	propertyId: string | undefined,
 ): PropertyDef | undefined {
-	return nodeProperties(ws, ws.nodes[link.to]).find(
-		(p) => p.id === propertyId,
-	);
+	const fits = (p: PropertyDef) => p.id === propertyId;
+	const own = nodeProperties(ws, ws.nodes[link[end]]).find(fits);
+	if (own || !link.anyType) return own;
+	return Object.values(ws.types)
+		.flatMap((t) => t.properties)
+		.find(fits);
+}
+
+export function targetProperty(
+	ws: Workspace,
+	link: RuleContext["link"],
+	propertyId: string | undefined,
+): PropertyDef | undefined {
+	return propertyOf(ws, link, "to", propertyId);
 }
 
 export function dependentProperty(
 	ws: Workspace,
-	link: RequiresLink,
+	link: RuleContext["link"],
 	propertyId: string | undefined,
 ): PropertyDef | undefined {
-	return nodeProperties(ws, ws.nodes[link.from]).find(
-		(p) => p.id === propertyId,
-	);
+	return propertyOf(ws, link, "from", propertyId);
 }
 
 /** The right-hand side, or undefined when it is missing or unset. */
 function operandValue(
 	ws: Workspace,
-	link: RequiresLink,
+	link: RuleContext["link"],
 	prop: PropertyDef,
 	operand: Operand,
 ): Plain | undefined | "incomplete" {
@@ -213,7 +246,7 @@ export type ClauseResult = boolean | "incomplete";
 
 export function clauseResult(
 	ws: Workspace,
-	link: RequiresLink,
+	link: RuleContext["link"],
 	clause: Clause,
 ): ClauseResult {
 	const prop = targetProperty(ws, link, clause.propertyId);
@@ -262,17 +295,24 @@ export function clauseResult(
 	return false;
 }
 
+export function itemResult(
+	ws: Workspace,
+	on: RuleContext,
+	item: RuleItem,
+): ClauseResult {
+	if (item.kind === "group") return groupResult(ws, on, item);
+	if (item.kind === "progress")
+		return item.is.length ? item.is.includes(on.progress) : "incomplete";
+	return clauseResult(ws, on.link, item);
+}
+
 export function groupResult(
 	ws: Workspace,
-	link: RequiresLink,
+	on: RuleContext,
 	group: Group,
 ): ClauseResult {
 	if (group.items.length === 0) return "incomplete";
-	const results = group.items.map((item) =>
-		item.kind === "group"
-			? groupResult(ws, link, item)
-			: clauseResult(ws, link, item),
-	);
+	const results = group.items.map((item) => itemResult(ws, on, item));
 	// An unfinished rule never matches, so a half-built rule changes nothing.
 	if (results.includes("incomplete")) return "incomplete";
 	return group.match === "all"
@@ -281,19 +321,22 @@ export function groupResult(
 }
 
 export interface RuleVerdict {
-	/** Undefined when the link has no rules, or none match and there is no fallback. */
+	/** Undefined when there are no rules, or none match and there is no fallback. */
 	outcome?: RuleOutcome;
 	/** Index of the matching rule; -1 when the fallback decided. */
 	hit?: number;
 }
 
-export function applyRules(ws: Workspace, link: RequiresLink): RuleVerdict {
-	const rules = link.rules ?? [];
+export function applyRules(
+	ws: Workspace,
+	on: RuleContext,
+	{ rules = [], fallback }: { rules?: Rule[]; fallback?: RuleOutcome },
+): RuleVerdict {
 	if (rules.length === 0) return {};
 	for (const [i, rule] of rules.entries())
-		if (groupResult(ws, link, rule.when) === true)
+		if (groupResult(ws, on, rule.when) === true)
 			return { outcome: rule.then, hit: i };
-	return link.fallback ? { outcome: link.fallback, hit: -1 } : {};
+	return fallback ? { outcome: fallback, hit: -1 } : {};
 }
 
 // ——— Describing ———
@@ -311,7 +354,7 @@ function plainText(v: Plain | undefined): string {
  */
 export function describeClause(
 	ws: Workspace,
-	link: RequiresLink,
+	link: RuleContext["link"],
 	clause: Clause,
 ): string {
 	const prop = targetProperty(ws, link, clause.propertyId);
@@ -348,16 +391,18 @@ export function describeClause(
 /** The clauses that made a rule match, flattened, for "why" text. */
 export function matchingClauses(
 	ws: Workspace,
-	link: RequiresLink,
+	on: RuleContext,
 	group: Group,
 ): string[] {
 	const out: string[] = [];
 	for (const item of group.items) {
-		if (item.kind === "group") {
-			if (groupResult(ws, link, item) === true)
-				out.push(...matchingClauses(ws, link, item));
-		} else if (clauseResult(ws, link, item) === true)
-			out.push(describeClause(ws, link, item));
+		if (itemResult(ws, on, item) !== true) continue;
+		if (item.kind === "group") out.push(...matchingClauses(ws, on, item));
+		else if (item.kind === "progress")
+			out.push(
+				`${ws.nodes[on.link.to]?.name || "Untitled"} is ${PROGRESS_LABEL[on.progress]}`,
+			);
+		else out.push(describeClause(ws, on.link, item));
 	}
 	return out;
 }

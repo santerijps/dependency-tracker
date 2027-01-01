@@ -156,7 +156,15 @@ describe("types", () => {
 		next = withApp;
 		next = {
 			...next,
-			links: { l: { id: "l", from: app, to: node, needs: "" } },
+			links: {
+				l: {
+					id: "l",
+					relationshipId: "depends-on",
+					from: app,
+					to: node,
+					note: "",
+				},
+			},
 		};
 		const blocked = setValue(next, node, status, opts[0]!.id);
 		expect(evaluate(blocked, indexGraph(blocked)).blocked.has(app)).toBe(

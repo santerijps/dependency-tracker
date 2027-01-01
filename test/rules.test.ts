@@ -14,13 +14,15 @@ import {
 } from "../src/model/rules";
 import { sampleWorkspace } from "../src/model/sample";
 import { evaluate } from "../src/model/status";
-import type { Clause, Workspace } from "../src/model/types";
+import type { Clause, Link, Workspace } from "../src/model/types";
 
 const LINK = "search--inventory";
 
 function run(ws: Workspace) {
 	return evaluate(ws, indexGraph(ws));
 }
+
+const on = (link: Link) => ({ link, progress: "unknown" as const });
 
 function clause(patch: Partial<Clause>): Clause {
 	return { ...newClause(), ...patch };
@@ -31,11 +33,11 @@ describe("link rules", () => {
 		const ws = sampleWorkspace();
 		const ev = run(ws);
 		expect(ev.links.get(LINK)).toBe("warning");
-		expect(ev.ruleHit.get(LINK)).toBe(1);
+		expect(ev.decided.get(LINK)).toEqual({ by: "link", hit: 1 });
 		expect(
 			matchingClauses(
 				ws,
-				ws.links[LINK]!,
+				on(ws.links[LINK]!),
 				ws.links[LINK]!.rules![1]!.when,
 			),
 		).toEqual([
@@ -48,7 +50,7 @@ describe("link rules", () => {
 		const ws = sampleWorkspace();
 		const prod = setValue(ws, "inventory", "service-prod", "deployed");
 		expect(run(prod).links.get(LINK)).toBe("met");
-		expect(run(prod).ruleHit.get(LINK)).toBe(0);
+		expect(run(prod).decided.get(LINK)).toEqual({ by: "link", hit: 0 });
 		const none = setValue(
 			ws,
 			"inventory",
@@ -56,7 +58,7 @@ describe("link rules", () => {
 			"not-deployed",
 		);
 		expect(run(none).links.get(LINK)).toBe("blocked");
-		expect(run(none).ruleHit.get(LINK)).toBe(-1);
+		expect(run(none).decided.get(LINK)).toEqual({ by: "link", hit: -1 });
 		expect(run(none).blocked.has("search")).toBe(true);
 	});
 
@@ -88,7 +90,13 @@ describe("link rules", () => {
 				[LINK]: { ...link, rules: [ws.links[LINK]!.rules![0]!] },
 			},
 		};
-		expect(applyRules(unmatched, unmatched.links[LINK]!)).toEqual({});
+		expect(
+			applyRules(
+				unmatched,
+				on(unmatched.links[LINK]!),
+				unmatched.links[LINK]!,
+			),
+		).toEqual({});
 		expect(run(unmatched).links.get(LINK)).toBe("met");
 	});
 
@@ -99,7 +107,7 @@ describe("link rules", () => {
 			rules: [newRule("blocked")],
 			fallback: undefined,
 		};
-		expect(applyRules(ws, link)).toEqual({});
+		expect(applyRules(ws, on(link), link)).toEqual({});
 		expect(clauseResult(ws, link, newClause())).toBe("incomplete");
 	});
 

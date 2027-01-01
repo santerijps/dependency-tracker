@@ -18,7 +18,7 @@ import {
 } from "../src/model/schema";
 import { evaluate, statusOption } from "../src/model/status";
 import type { NodeType, Workspace } from "../src/model/types";
-import { upgradeWorkspace } from "../src/model/upgrade";
+import { type OldWorkspace, upgradeWorkspace } from "../src/model/upgrade";
 
 /** A type with a status and an owner. Its property ids start with `prefix`. */
 function statusType(id: string, name: string, prefix = `${id}-`): NodeType {
@@ -257,16 +257,23 @@ describe("workspaces from before", () => {
 		expect(ws.nodes.z?.typeIds).toEqual([]);
 		expect(ws.types.b?.statusPropertyId).toBe("b-status");
 		expect(statusOption(ws, ws.nodes.y!)?.label).toBe("Done");
-		expect(applyRules(ws, ws.links.l!)).toEqual({
+		expect(
+			applyRules(
+				ws,
+				{ link: ws.links.l!, progress: "done" },
+				ws.links.l!,
+			),
+		).toEqual({
 			outcome: "warning",
 			hit: 0,
 		});
 	};
 
 	test("saved ones get lists of types and property ids of their own", () => {
-		const ws = upgradeWorkspace(versionOne().workspace);
+		const ws = upgradeWorkspace(
+			versionOne().workspace as unknown as OldWorkspace,
+		);
 		expectUpgraded(ws);
-		expect(upgradeWorkspace(ws)).toEqual(ws);
 	});
 
 	test("version 1 files import, with a warning about shared ids", () => {

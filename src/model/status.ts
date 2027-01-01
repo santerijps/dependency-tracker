@@ -1,23 +1,30 @@
-import { ancestors, childrenOf, type GraphIndex } from "./graph";
+import { around, type GraphIndex } from "./graph";
+import { does } from "./relationships";
 import { applyRules } from "./rules";
 import { statusType } from "./schema";
 import type {
 	EnumOption,
 	GraphNode,
 	LinkState,
+	Progress,
 	StatusMeaning,
 	Workspace,
 } from "./types";
 
+/** What decided a link's state. `hit` is the matching rule's index, -1 for the fallback. */
+export type Decision =
+	| { by: "circle" | "progress" }
+	| { by: "link" | "relationship"; hit: number };
+
 export interface Evaluation {
-	/** State of every `requires` link. */
+	/** State of every link that can block. */
 	links: Map<string, LinkState>;
-	/** Nodes with at least one blocked `requires` link of their own. */
+	decided: Map<string, Decision>;
+	/** Nodes with at least one blocked link of their own. */
 	blocked: Set<string>;
 	/**
-	 * 0 to 100: the share of a node's remaining work that nothing blocks right
-	 * now. Done nodes have no work left, so they are left out, both here and
-	 * from their parent's mean.
+	 * 0 to 100: the share of the distinct unfinished bottom nodes that can be
+	 * worked on now. Done nodes have no work left, so they have none.
 	 */
 	workability: Map<string, number>;
 	/**
@@ -27,24 +34,30 @@ export interface Evaluation {
 	readiness: Map<string, { met: number; total: number }>;
 	/** How many nodes at any depth inside a node are blocked; left out when none are. */
 	blockedInside: Map<string, number>;
-	/** Links that are part of a `requires` cycle. */
+	/** Links that are part of a circle of links that can block. */
 	cyclic: Set<string>;
-	/** Links decided by their rules: index of the matching rule, -1 for the fallback. */
-	ruleHit: Map<string, number>;
 	/**
-	 * Nodes whose status says done but which have children that are not done,
-	 * with those children. Such a node counts as partly done.
+	 * Nodes whose status says done but with unfinished nodes that count towards
+	 * them, and those. Such a node counts as partly done.
 	 */
 	unfinished: Map<string, string[]>;
 	/** How finished each node is: met (done), warning (partly), blocked (not done), unknown (no status). */
 	progress: Map<string, LinkState>;
 	/**
-	 * 0 to 100: how complete a node is. A node with a status and no measured
-	 * children: done 100, partly done 50, not done 0. A parent: the mean of its
-	 * measured children. Nodes with nothing to measure are left out.
+	 * 0 to 100: the mean of the distinct bottom nodes below the node, those with
+	 * a status and nothing measured below them. Without any, its own status.
+	 * Nodes with nothing to measure are left out.
 	 */
 	completion: Map<string, number>;
 }
+
+/** Progress as the rules name it. */
+export const PROGRESS_OF: Record<LinkState, Progress> = {
+	met: "done",
+	warning: "partial",
+	blocked: "notDone",
+	unknown: "unknown",
+};
 
 const MEANING_COMPLETE: Record<StatusMeaning, number> = {
 	done: 100,
@@ -98,10 +111,13 @@ function linkState(progress: LinkState): LinkState {
 	return progress === "warning" ? "blocked" : progress;
 }
 
-/** Link ids whose two ends sit in the same strongly connected component of the `requires` graph. */
+/** Links that can block whose two ends are in the same circle of such links. */
 export function cyclicLinks(ws: Workspace): Set<string> {
 	const out = new Map<string, string[]>();
-	for (const link of Object.values(ws.links)) {
+	const blocking = Object.values(ws.links).filter((l) =>
+		does(ws, l, "blocks"),
+	);
+	for (const link of blocking) {
 		const list = out.get(link.from);
 		if (list) list.push(link.to);
 		else out.set(link.from, [link.to]);
@@ -160,7 +176,7 @@ export function cyclicLinks(ws: Workspace): Set<string> {
 		}
 	}
 	const cyclic = new Set<string>();
-	for (const link of Object.values(ws.links)) {
+	for (const link of blocking) {
 		if (
 			link.from === link.to ||
 			component.get(link.from) === component.get(link.to)
@@ -172,18 +188,19 @@ export function cyclicLinks(ws: Workspace): Set<string> {
 
 export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	const cyclic = cyclicLinks(ws);
+	const counted = (id: string) => idx.counted.get(id) ?? [];
 
-	// How finished each node is. A node can only be done
-	// when its children are: one marked done with unfinished children counts as
-	// partly done. Children with no status at all don't hold it back.
+	// How finished each node is. A node can only be done when what counts towards
+	// it is: one marked done with unfinished parts counts as partly done. Parts
+	// with no status at all don't hold it back.
 	const satisfaction = new Map<string, LinkState>();
 	const unfinished = new Map<string, string[]>();
 	const satisfies = (id: string): LinkState => {
 		const cached = satisfaction.get(id);
 		if (cached) return cached;
-		satisfaction.set(id, "unknown"); // guards against malformed parent loops
+		satisfaction.set(id, "unknown"); // guards against circles
 		const node = ws.nodes[id];
-		const kids = childrenOf(idx, id);
+		const kids = counted(id);
 		const kidStates = kids.map(satisfies);
 		let state: LinkState = "unknown";
 		const meaning = node && statusMeaning(ws, node);
@@ -207,21 +224,41 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 	for (const id of Object.keys(ws.nodes)) satisfies(id);
 
 	const links = new Map<string, LinkState>();
+	const decided = new Map<string, Decision>();
 	const blocked = new Set<string>();
 	const tracked = new Set<string>();
 	const counts = new Map<string, { met: number; total: number }>();
-	const ruleHit = new Map<string, number>();
 	for (const link of Object.values(ws.links)) {
+		const rel = ws.relationships[link.relationshipId];
+		if (!rel?.blocks) continue;
+		const target = ws.nodes[link.to];
 		let state: LinkState;
-		if (cyclic.has(link.id) || !ws.nodes[link.to]) state = "blocked";
-		else {
-			const verdict = applyRules(ws, link);
-			if (verdict.hit !== undefined) ruleHit.set(link.id, verdict.hit);
-			state = verdict.outcome ?? linkState(satisfies(link.to));
+		let decision: Decision = { by: "progress" };
+		if (cyclic.has(link.id) || !target) {
+			state = "blocked";
+			decision = { by: "circle" };
+		} else {
+			const progress = satisfies(link.to);
+			// A link with rules of its own doesn't use the relationship's.
+			const own = !!link.rules?.length;
+			const verdict = applyRules(
+				ws,
+				{
+					link: { from: link.from, to: link.to, anyType: !own },
+					progress: PROGRESS_OF[progress],
+				},
+				own ? link : rel,
+			);
+			if (verdict.hit !== undefined)
+				decision = {
+					by: own ? "link" : "relationship",
+					hit: verdict.hit,
+				};
+			state = verdict.outcome ?? linkState(progress);
 		}
 		links.set(link.id, state);
+		decided.set(link.id, decision);
 		if (state === "blocked") blocked.add(link.from);
-		const target = ws.nodes[link.to];
 		if (target && statusMeaning(ws, target)) tracked.add(link.from);
 		if (state !== "unknown") {
 			const count = counts.get(link.from) ?? { met: 0, total: 0 };
@@ -239,56 +276,67 @@ export function evaluate(ws: Workspace, idx: GraphIndex): Evaluation {
 
 	const blockedInside = new Map<string, number>();
 	for (const id of blocked)
-		for (const a of ancestors(ws, id))
+		for (const a of around(idx, id))
 			blockedInside.set(a, (blockedInside.get(a) ?? 0) + 1);
 
-	const workability = new Map<string, number>();
-	const visited = new Set<string>(); // also guards against malformed parent loops
-	const workable = (id: string): number | undefined => {
-		if (visited.has(id)) return workability.get(id);
-		visited.add(id);
-		// Finished work is no longer there to be worked on, blocked or not.
-		if (satisfies(id) === "met") return undefined;
-		const values = childrenOf(idx, id)
-			.map(workable)
-			.filter((v) => v !== undefined);
-		const value = blocked.has(id)
-			? 0
-			: values.length
-				? values.reduce((a, b) => a + b, 0) / values.length
-				: 100;
-		workability.set(id, value);
-		return value;
+	// The bottom nodes below each node: a status, and nothing measured below.
+	const none: ReadonlySet<string> = new Set();
+	const bottoms = new Map<string, ReadonlySet<string>>();
+	const below = (id: string): ReadonlySet<string> => {
+		const cached = bottoms.get(id);
+		if (cached) return cached;
+		bottoms.set(id, none); // guards against circles
+		const out = new Set<string>();
+		for (const kid of counted(id)) {
+			const under = below(kid);
+			if (under.size) for (const b of under) out.add(b);
+			else if (ws.nodes[kid] && statusMeaning(ws, ws.nodes[kid]!))
+				out.add(kid);
+		}
+		bottoms.set(id, out);
+		return out;
 	};
-	for (const id of Object.keys(ws.nodes)) workable(id);
-
 	const completion = new Map<string, number>();
-	const measured = new Set<string>(); // also guards against malformed parent loops
-	const complete = (id: string): number | undefined => {
-		if (measured.has(id)) return completion.get(id);
-		measured.add(id);
-		const values = childrenOf(idx, id)
-			.map(complete)
-			.filter((v) => v !== undefined);
-		const node = ws.nodes[id];
-		const meaning = node && statusMeaning(ws, node);
-		const value = values.length
-			? values.reduce((a, b) => a + b, 0) / values.length
-			: meaning && MEANING_COMPLETE[meaning];
-		if (value !== undefined) completion.set(id, value);
-		return value;
+	const workability = new Map<string, number>();
+	const complete = (id: string) => {
+		const meaning = statusMeaning(ws, ws.nodes[id]!);
+		return meaning && MEANING_COMPLETE[meaning];
 	};
-	for (const id of Object.keys(ws.nodes)) complete(id);
+	for (const id of Object.keys(ws.nodes)) {
+		const under = [...below(id)];
+		const value = under.length
+			? under.reduce((sum, b) => sum + complete(b)!, 0) / under.length
+			: complete(id);
+		if (value !== undefined) completion.set(id, value);
+
+		// Finished work is no longer there to be worked on, blocked or not.
+		if (satisfies(id) === "met") continue;
+		if (blocked.has(id)) {
+			workability.set(id, 0);
+			continue;
+		}
+		const left = under.filter((b) => satisfies(b) !== "met");
+		if (!left.length) {
+			workability.set(id, 100);
+			continue;
+		}
+		// What can be reached without passing a blocked node.
+		const free = new Set([id]);
+		for (const at of free)
+			for (const kid of counted(at)) if (!blocked.has(kid)) free.add(kid);
+		const open = left.filter((b) => free.has(b)).length;
+		workability.set(id, (100 * open) / left.length);
+	}
 
 	return {
 		completion,
 		links,
+		decided,
 		blocked,
 		workability,
 		readiness,
 		blockedInside,
 		cyclic,
-		ruleHit,
 		unfinished,
 		progress: satisfaction,
 	};

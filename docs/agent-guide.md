@@ -28,43 +28,59 @@ keys and other secrets.
 ## How to model
 
 **Nodes** are the parts of the system: whatever can be worked on, be finished or be depended on. Include
-what helps to show what is blocked, not everything you find. Two to four levels is usually enough, and
-the app is made for up to about 2,000 nodes.
+what helps to show what is blocked, not everything you find. The app is made for up to about 2,000 nodes.
 
-**`parentId` means "is part of".** A node has at most one parent. If something is used by several parts,
-don't repeat it: make it one node, and link the others to it.
+**Levels** are the rows of the map, top first, such as Product, Feature, Story. Each type is on one level, and
+a node is on the level of its first type. Two to six levels are usually enough. A node on a level that the user
+hides is still counted, so use levels for how detailed something is, not for how important.
 
-**A link means "requires".** `from` needs `to`. "A blocks B", "B depends on A" and "B can't start until A
-is done" all become `{ "from": "B", "to": "A" }`.
+**Links** join two nodes with a relationship, and read as a sentence: `from` relationship `to`. Three are
+built in:
 
+| `relationshipId` | Meaning                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `contains`       | `to` is part of `from`. It is hidden when `from` is closed, and counts in its progress |
+| `depends-on`     | `from` needs `to`, and is blocked until it is ready                                    |
+| `relates-to`     | The two have something to do with each other. Only shown                               |
+
+- Something that is used by several parts is **one** node, never a copy in each. If it is part of several, give it a
+  `contains` link from each. If they only need it, use `depends-on`.
+- "A blocks B", "B depends on A" and "B can't start until A is done" all become
+  `{ "relationshipId": "depends-on", "from": "B", "to": "A" }`.
 - Link the most specific nodes you can: the story that needs the endpoint, not the app that needs the
-  service. The app rolls links up by itself when nodes are closed.
-- Don't link a parent and its own child; `parentId` already says that.
-- Being related, similar or mentioned together is not a dependency.
-- Links must not go round in a circle. If the sources say they do, tell the user.
+  service. The app moves lines up by itself when nodes are hidden.
+- Don't make a node depend on what it contains, or the other way round.
+- Being similar or mentioned together is not a dependency. Use `relates-to`, sparingly, or leave it out.
+- Links of `contains` can't go round in a circle. Those of `depends-on` shouldn't: everything in the circle would
+  be blocked. If the sources say so, tell the user.
+- Two nodes can have only one link of the same relationship and direction.
+
+Make [a relationship of your own](#relationship) only when the user's system has one that these don't cover, such
+as "deploys after", and agree on it first.
 
 **Status** decides what is blocked. Each option of a type's status property has a meaning:
 
-| Meaning   | Whatever requires the node is |
-| --------- | ----------------------------- |
-| `done`    | not held back                 |
-| `partial` | blocked                       |
-| `notDone` | blocked                       |
+| Meaning   | Whatever depends on the node is |
+| --------- | ------------------------------- |
+| `done`    | not held back                   |
+| `partial` | blocked                         |
+| `notDone` | blocked                         |
 
 - If the sources don't give a status, leave the value out. The app shows it as unknown. Don't guess.
-- A parent marked done counts as partly done while any of its children is unfinished.
+- A node marked done counts as partly done while anything it contains is unfinished.
 
 **Keep facts and guesses apart.**
 
 - Give every type a `text` property called "Source", and fill it in with a web address, a file path or
   words such as "Interview with the platform team".
-- Links have no properties, so put it in `needs`: first what is needed, in a few words, then the source
-  in brackets. Start `needs` with "Inferred:" when no source states the dependency.
+- Links have no properties, so put it in `note`: first what is needed, in a few words, then the source
+  in brackets. Start `note` with "Inferred:" when no source states the dependency.
 - The same thing often has different names in different sources. Merge clear matches into one node and
   ask about the others.
 - When sources disagree, don't quietly pick one. Use the most recent, and tell the user.
 
-**Ids** are any text, unique among nodes, among links, among types and among the properties of all types.
+**Ids** are any text, unique among nodes, among links, among levels, among types, among relationships and among
+the properties of all types.
 Make them short, readable and
 based on the thing itself, such as `payments-api`, so they stay the same next time.
 
@@ -74,21 +90,31 @@ An import always creates a new workspace; it never changes one. To refresh a gra
 current export (workspace menu → _Export as JSON_) and edit that file. Keep every id, and keep whatever
 you have no newer information about, because the user may have changed it by hand. List what you changed.
 
+An export with `"version": 2` is from before levels and relationships. Ask the user to import it into the app and
+export it again.
+
 ## Example
 
-A complete file. Its checkout is blocked, because it requires a payments service that is only partly
+A complete file. Its checkout is blocked, because it depends on a payments service that is only partly
 done.
 
 ```json
 {
 	"format": "dependency-tracker",
-	"version": 2,
+	"version": 3,
 	"workspace": {
 		"name": "Web shop",
+		"levels": [
+			{ "id": "product", "name": "Product" },
+			{ "id": "feature", "name": "Feature" }
+		],
 		"types": [
+			{ "id": "app", "name": "App", "levelId": "product" },
+			{ "id": "service", "name": "Service", "levelId": "product" },
+			{ "id": "feature", "name": "Feature", "levelId": "feature" },
 			{
 				"id": "work",
-				"name": "Work item",
+				"name": "Tracked",
 				"statusPropertyId": "work-status",
 				"properties": [
 					{
@@ -119,14 +145,13 @@ done.
 				"id": "web-shop",
 				"name": "Web shop",
 				"description": "Where customers order",
-				"typeIds": ["work"],
+				"typeIds": ["app", "work"],
 				"values": { "work-source": "docs/overview.md" }
 			},
 			{
 				"id": "checkout",
 				"name": "Checkout",
-				"typeIds": ["work"],
-				"parentId": "web-shop",
+				"typeIds": ["feature", "work"],
 				"values": {
 					"work-status": "todo",
 					"work-source": "docs/overview.md"
@@ -135,7 +160,7 @@ done.
 			{
 				"id": "payments-service",
 				"name": "Payments service",
-				"typeIds": ["work"],
+				"typeIds": ["service", "work"],
 				"values": {
 					"work-status": "doing",
 					"work-source": "Interview with the platform team"
@@ -144,10 +169,17 @@ done.
 		],
 		"links": [
 			{
+				"id": "web-shop--checkout",
+				"relationshipId": "contains",
+				"from": "web-shop",
+				"to": "checkout"
+			},
+			{
 				"id": "checkout--payments-service",
+				"relationshipId": "depends-on",
 				"from": "checkout",
 				"to": "payments-service",
-				"needs": "card payments (docs/overview.md)"
+				"note": "card payments (docs/overview.md)"
 			}
 		]
 	}
@@ -156,7 +188,8 @@ done.
 
 ## Format
 
-The file has exactly the three outer fields shown above. `nodes`, `links` and `types` are lists. Fields
+The file has exactly the three outer fields shown above. `levels`, `types`, `relationships`, `nodes`, `links` and
+`views` are lists; `levels` is in the order of the rows, top first. Leave out `views`, which the user makes. Fields
 that aren't listed here are ignored, so don't invent any. Leave out optional fields you don't need.
 
 ### Node
@@ -167,19 +200,18 @@ that aren't listed here are ignored, so don't invent any. Leave out optional fie
 | `name`        | expected | Short name, shown on the card                                                 |
 | `description` | optional | One sentence, shown on the card                                               |
 | `typeIds`     | optional | List of type ids, most specific first. Without a type, a node has no `values` |
-| `parentId`    | optional | Id of the node it is part of                                                  |
 | `values`      | optional | Object: **property id** → value                                               |
 
 ### Link
 
-| Field      |          | Value                                  |
-| ---------- | -------- | -------------------------------------- |
-| `id`       | required | Text, for example `<from>--<to>`       |
-| `from`     | required | Id of the node that needs something    |
-| `to`       | required | Id of the node that it needs           |
-| `needs`    | optional | What is needed and the source; a label |
-| `rules`    | optional | See [Rules](#rules-rarely-needed)      |
-| `fallback` | optional | See [Rules](#rules-rarely-needed)      |
+| Field            |          | Value                                                     |
+| ---------------- | -------- | --------------------------------------------------------- |
+| `id`             | required | Text, for example `<from>--<to>`                          |
+| `relationshipId` | required | `contains`, `depends-on`, `relates-to` or one of your own |
+| `from`, `to`     | required | Ids of the first and the second node                      |
+| `note`           | optional | What is needed, and the source                            |
+| `rules`          | optional | See [Rules](#rules-rarely-needed)                         |
+| `fallback`       | optional | See [Rules](#rules-rarely-needed)                         |
 
 ### Type
 
@@ -187,13 +219,31 @@ that aren't listed here are ignored, so don't invent any. Leave out optional fie
 | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
 | `id`, `name`       | required | Text                                                                                                       |
 | `properties`       | optional | List of properties, in the order they are shown                                                            |
+| `levelId`          | optional | Id of its level. Without one, its nodes are in the last row, _No level_                                    |
 | `statusPropertyId` | optional | Id of one of its `enum` properties, which gives the status                                                 |
 | `addToNew`         | optional | `true` if nodes the user creates in the app start with this type. It adds nothing to the nodes in the file |
 
 A node can have several types, and then has the properties of all of them. Use this for facts that nodes of
 different kinds share: a "Tracked" type with a status and a source, next to "Service" or "Team". The first
-type names the node on its card. The status comes from the first type that has a `statusPropertyId`, so
+type names the node on its card and gives it its level. The status comes from the first type that has a `statusPropertyId`, so
 let only one of a node's types have one.
+
+### Relationship
+
+Only for relationships of your own. The built-in ones are always there.
+
+| Field                      |          | Value                                                                                           |
+| -------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `id`                       | required | Text                                                                                            |
+| `name`, `backwards`        | required | How it reads from the first node, and from the second: "deploys after", "deploys before"        |
+| `blocks`                   | optional | `true` if the second node can block the first                                                   |
+| `hides`                    | optional | `true` if the second node is inside the first, and hidden when that is closed                   |
+| `counts`                   | optional | `true` if the second's progress counts towards the first's                                      |
+| `bothWays`                 | optional | `true` if neither node is first, as in "shares code with". It can then do none of the above     |
+| `noCircles`                | optional | `true` if its links may not go round in a circle. Only with `blocks`                            |
+| `fromTypeIds`, `toTypeIds` | optional | Lists of the types it can go from and to. Without them, any                                     |
+| `rules`, `fallback`        | optional | For all its links that have no rules of their own, see [Rules](#rules-rarely-needed)            |
+| `line`                     | optional | `{ "color", "style" }`: grey, blue, purple, teal, pink, brown, olive or indigo; solid or dotted |
 
 ### Property
 
@@ -221,18 +271,21 @@ let only one of a node's types have one.
 
 By default the status of `to` decides whether a link is blocked. Use rules only when something else
 decides, such as "it is enough that it runs in production". They are checked in order, and the first
-that matches gives the result: `met`, `warning` or `blocked`. If none matches, `fallback` does; without
+that matches gives the result: `met` (ready), `warning` or `blocked`. If none matches, `fallback` does; without
 one, the status decides.
 
-This link is met when the service is in production, and gives a warning when its version is at least the
+A link can have rules, or its relationship can, for all its links.
+
+This link is ready when the service is in production, and gives a warning when its version is at least the
 one that the dependent node asks for. Otherwise it is blocked.
 
 ```json
 {
 	"id": "checkout--payments-service",
+	"relationshipId": "depends-on",
 	"from": "checkout",
 	"to": "payments-service",
-	"needs": "card payments",
+	"note": "card payments",
 	"rules": [
 		{
 			"id": "in-production",
@@ -280,6 +333,8 @@ one that the dependent node asks for. Otherwise it is blocked.
 
 - `propertyId` is a property of one of the `to` node's types. An operand `from` `dependent` names a
   property of one of the `from` node's types.
+- An item `{ "kind": "progress", "id": "…", "is": ["done", "partial"] }` checks the progress of the `to` node, whatever
+  its type: `done`, `partial`, `notDone` or `unknown`.
 - `match` is `all` or `any`. A group's `items` are clauses or more groups.
 - `empty` and `set` need no `operand`. For `in` and `notIn`, `value` is a list of option ids.
 

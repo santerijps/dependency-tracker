@@ -1,5 +1,7 @@
 /** Stroke icons, 24×24, drawn in currentColor. Static markup only. */
 const PATHS = {
+	grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.6"/>',
+	swap: '<path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/>',
 	plus: '<path d="M12 5v14M5 12h14"/>',
 	minus: '<path d="M5 12h14"/>',
 	fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
